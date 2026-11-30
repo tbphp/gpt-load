@@ -446,6 +446,9 @@ func decisionForExecutionCategory(
 			requestMayReplayAfterResponse(decisionContext) {
 			retry = RetryNextCandidate
 			ruleID = "upstream.host_error.response_retry"
+		} else if imageServerErrorRetryEligible(attempt, decisionContext) {
+			retry = RetryNextCandidate
+			ruleID = "upstream.host_error.image_server_error_retry"
 		}
 		return decision(
 			category,
@@ -558,9 +561,41 @@ func constrainOperationReplay(
 		attempt.Evidence.ReplaySafety == execution.ReplaySafetyRejectedBeforeProcessing {
 		return result
 	}
+	if result.Category == FailureCategoryUpstreamHostError &&
+		imageServerErrorRetryEligible(attempt, decisionContext) {
+		return result
+	}
 	result.Retry = RetryNone
 	result.RuleID = "safety.operation_replay_unsafe"
 	return result
+}
+
+// imageServerErrorRetryEligible 仅在显式开启开关时，允许生图请求在收到上游明确
+// 5xx HTTP 响应且尚未向下游提交响应前切换下一个候选重试。
+func imageServerErrorRetryEligible(
+	attempt ExecutionAttempt,
+	decisionContext DecisionContext,
+) bool {
+	if !decisionContext.ImageServerErrorRetry ||
+		attempt.DispatchState != execution.DispatchMaybeSent ||
+		attempt.DownstreamCommitted ||
+		attempt.Evidence == nil {
+		return false
+	}
+	switch decisionContext.Operation {
+	case execution.OperationImagesGenerate, execution.OperationImagesEdit:
+	default:
+		return false
+	}
+	if attempt.Evidence.Kind != execution.ErrorKindHTTP ||
+		originForEvidence(attempt.Evidence) != execution.ErrorOriginUpstream {
+		return false
+	}
+	status := attempt.StatusCode
+	if status == 0 {
+		status = attempt.Evidence.StatusCode
+	}
+	return status >= http.StatusInternalServerError && status <= 599
 }
 
 func ambiguousRuleID(evidence *execution.ErrorEvidence) RuleID {

@@ -94,6 +94,9 @@ export default {
       empty_response_retry: 'Empty response detection',
       emptyResponseRetryHelp:
         'Applies to streaming chat requests only. When upstream finishes normally without producing any content, the attempt counts as a failure and the next candidate is tried; the credential is neither cooled down nor blacklisted. Once retries are exhausted the upstream empty response is still delivered. Prewarm requests, continuation or conversation requests and WebSocket are exempt.',
+      image_server_error_retry: 'Image 5xx retry',
+      imageServerErrorRetryHelp:
+        'Disabled by default; groups can override this setting. Applies to image generation and edit requests (/v1/images/generations and /v1/images/edits) only. When upstream returns an explicit HTTP 5xx response before anything is committed downstream, the current group is skipped and the next candidate is tried. Timeouts, disconnects, non-5xx errors, and committed streams are never retried. Image requests are not strictly idempotent and carry a small risk of duplicate upstream billing.',
       blacklist_threshold: 'Consecutive-failure blacklist threshold',
       blacklistThresholdHelp:
         'A credential is blacklisted after this many consecutive failures; 0 disables automatic blacklisting.',

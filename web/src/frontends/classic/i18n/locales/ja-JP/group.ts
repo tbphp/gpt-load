@@ -369,6 +369,9 @@ export default {
         empty_response_retry: '空応答の検出',
         emptyResponseRetryHelp:
           'ストリーミングの対話リクエストにのみ適用します。上流が正常に完了しても何も生成しなかった場合は失敗として次の候補で再試行し、認証情報のクールダウンやブラックリスト登録は行いません。再試行を使い切った場合も空の応答をクライアントへ渡します。プリウォームと継続リクエストは対象外です。',
+        image_server_error_retry: '画像 5xx リトライ',
+        imageServerErrorRetryHelp:
+          '画像生成・編集リクエスト（/v1/images/generations および /v1/images/edits）にのみ適用します。下流へ応答を確定する前に上流から明示的な HTTP 5xx を受け取った場合、現在のグループをスキップして次の候補で再試行します。タイムアウト、切断、5xx 以外のエラー、確定済みストリームは再試行しません。画像リクエストは厳密な冪等性を持たず、わずかな重複課金リスクがあります。',
         responses_websocket_enabled: 'Responses WebSocket',
         websocketHelp:
           '無効化すると、このグループの WS 接続と生成を直ちに終了します。HTTP/SSE は影響を受けません。',

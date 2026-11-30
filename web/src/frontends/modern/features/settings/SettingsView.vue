@@ -130,6 +130,7 @@ const sectionFields: Record<SectionID, readonly SettingKey[]> = {
     'retry_count',
     'blacklist_threshold',
     'empty_response_retry',
+    'image_server_error_retry',
     'validation_interval',
   ],
   browser: ['cors', 'header_rules', 'response_header_rules'],
@@ -696,6 +697,20 @@ onScopeDispose(() => {
                   v-model="draft.empty_response_retry"
                   :label="t('settingsForm.fields.empty_response_retry')"
                   :disabled="disabled('empty_response_retry')"
+                />
+              </SettingItem>
+              <SettingItem
+                v-if="matches('image_server_error_retry')"
+                v-bind="settingItem('image_server_error_retry')"
+                class="modern-settings-block"
+                @reset="restore('image_server_error_retry')"
+                @undo="undoRestore('image_server_error_retry')"
+              >
+                <AppSwitch
+                  id="settings-image_server_error_retry"
+                  v-model="draft.image_server_error_retry"
+                  :label="t('settingsForm.fields.image_server_error_retry')"
+                  :disabled="disabled('image_server_error_retry')"
                 />
               </SettingItem>
               <SettingItem

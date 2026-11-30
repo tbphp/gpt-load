@@ -62,6 +62,7 @@ type DecisionContext struct {
 	ErrorRules               ErrorRules
 	DefaultRateLimitCooldown time.Duration
 	CredentialRefreshable    bool
+	ImageServerErrorRetry    bool
 	Method                   string
 	Operation                execution.Operation
 }

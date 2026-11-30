@@ -130,6 +130,7 @@ export interface GroupRuntimeConfigDto {
   codex_live_mode?: CodexLiveMode
   responses_websocket_enabled?: boolean
   empty_response_retry?: boolean
+  image_server_error_retry?: boolean
   parameter_overrides?: ParameterOverrideRuleDto[]
 }
 
@@ -145,6 +146,7 @@ export interface GroupEffectiveConfigDto {
   codex_live_mode: CodexLiveMode
   responses_websocket_enabled: boolean
   empty_response_retry: boolean
+  image_server_error_retry: boolean
 }
 
 export interface GroupSettingsDto {

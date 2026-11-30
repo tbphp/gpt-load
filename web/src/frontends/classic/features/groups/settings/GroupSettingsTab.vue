@@ -318,6 +318,19 @@ const emptyResponseRetryLabel = computed(() =>
     ? t('group.settings.runtime.enabledValue')
     : t('group.settings.runtime.disabledValue'),
 )
+const imageServerErrorRetryOverridden = computed(
+  () => draft.value?.overrides.image_server_error_retry !== undefined,
+)
+const imageServerErrorRetryPendingRestore = computed(
+  () =>
+    !imageServerErrorRetryOverridden.value &&
+    saved.value?.overrides.image_server_error_retry !== undefined,
+)
+const imageServerErrorRetryLabel = computed(() =>
+  saved.value?.effective.image_server_error_retry
+    ? t('group.settings.runtime.enabledValue')
+    : t('group.settings.runtime.disabledValue'),
+)
 function resetSavedDraft(settings: GroupSettingsDto): void {
   saved.value = settings
   draft.value = createGroupSettingsDraft(settings)
@@ -544,6 +557,22 @@ function setEmptyResponseRetryValue(value: boolean): void {
   draft.value = {
     ...draft.value,
     overrides: { ...draft.value.overrides, empty_response_retry: value },
+  }
+}
+
+function toggleImageServerErrorRetryOverride(): void {
+  if (!draft.value || !saved.value) return
+  const overrides = { ...draft.value.overrides }
+  if (imageServerErrorRetryOverridden.value) delete overrides.image_server_error_retry
+  else overrides.image_server_error_retry = saved.value.effective.image_server_error_retry
+  draft.value = { ...draft.value, overrides }
+}
+
+function setImageServerErrorRetryValue(value: boolean): void {
+  if (!draft.value) return
+  draft.value = {
+    ...draft.value,
+    overrides: { ...draft.value.overrides, image_server_error_retry: value },
   }
 }
 
@@ -870,6 +899,40 @@ onBeforeUnmount(() => {
                     :disabled="mutationPending"
                     :label="t('group.settings.runtime.empty_response_retry')"
                     @update:model-value="setEmptyResponseRetryValue"
+                  />
+                </template>
+              </SettingRow>
+              <SettingRow
+                :label="t('group.settings.runtime.image_server_error_retry')"
+                :value="
+                  imageServerErrorRetryPendingRestore
+                    ? t('group.settings.runtime.resetPending')
+                    : imageServerErrorRetryLabel
+                "
+                :help="t('group.settings.runtime.imageServerErrorRetryHelp')"
+                :source-label="
+                  imageServerErrorRetryOverridden
+                    ? t('group.settings.runtime.override')
+                    : imageServerErrorRetryPendingRestore
+                      ? t('group.settings.runtime.pendingRestoreSource')
+                      : t('group.settings.runtime.inherited')
+                "
+                :action-label="
+                  imageServerErrorRetryOverridden
+                    ? t('group.settings.runtime.useInherited')
+                    : t('group.settings.runtime.useOverride')
+                "
+                :overridden="imageServerErrorRetryOverridden"
+                :pending-restore="imageServerErrorRetryPendingRestore"
+                :disabled="mutationPending"
+                @toggle="toggleImageServerErrorRetryOverride"
+              >
+                <template #control>
+                  <AppSwitch
+                    :model-value="draft.overrides.image_server_error_retry ?? false"
+                    :disabled="mutationPending"
+                    :label="t('group.settings.runtime.image_server_error_retry')"
+                    @update:model-value="setImageServerErrorRetryValue"
                   />
                 </template>
               </SettingRow>

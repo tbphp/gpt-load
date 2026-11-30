@@ -45,6 +45,7 @@ const requestForwardingKeys: RuntimeSettingKey[] = [
   'retry_count',
   'blacklist_threshold',
   'empty_response_retry',
+  'image_server_error_retry',
   'header_rules',
   'validation_interval',
 ]
@@ -124,6 +125,8 @@ export function setSettingsOverride(
       next.values.responses_websocket_enabled = base.values.responses_websocket_enabled
     } else if (key === 'empty_response_retry') {
       next.values.empty_response_retry = base.values.empty_response_retry
+    } else if (key === 'image_server_error_retry') {
+      next.values.image_server_error_retry = base.values.image_server_error_retry
     } else if (key === 'models_dev_auto_sync_enabled') {
       next.values.models_dev_auto_sync_enabled = base.values.models_dev_auto_sync_enabled
     } else if (key === 'cors') {

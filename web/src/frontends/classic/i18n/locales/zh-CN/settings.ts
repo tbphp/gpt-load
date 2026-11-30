@@ -85,6 +85,9 @@ export default {
       empty_response_retry: '空回检测',
       emptyResponseRetryHelp:
         '仅对流式对话请求生效。上游正常结束但没有产出任何内容时，视为一次失败并换下一个候选重试；不冷却、不拉黑凭据。重试用尽后仍把上游返回的空响应交给客户端。预热请求、会话续接请求与 WebSocket 不参与判定。',
+      image_server_error_retry: '生图 5xx 重试',
+      imageServerErrorRetryHelp:
+        '默认关闭，分组可覆盖。仅对生图请求（/v1/images/generations 与 /v1/images/edits）生效。上游返回明确 HTTP 5xx 且尚未向客户端提交响应时，跳过当前分组并切换下一个候选重试；超时、断连、非 5xx 与已提交响应不重试。生图非严格幂等，重放存在极小概率重复计费风险。',
       blacklist_threshold: '连续失败拉黑阈值',
       blacklistThresholdHelp: '凭据达到该连续失败次数后自动拉黑；0 表示关闭自动拉黑。',
       validation_interval: '检测间隔',

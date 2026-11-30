@@ -135,6 +135,7 @@ const runtimeSettingFields = [
   'codex_live_mode',
   'responses_websocket_enabled',
   'empty_response_retry',
+  'image_server_error_retry',
 ] as const
 const groupRuntimeSettingFields = [...runtimeSettingFields, 'parameter_overrides'] as const
 
@@ -156,6 +157,7 @@ export interface GroupRuntimeConfigDto {
   codex_live_mode?: CodexLiveMode
   responses_websocket_enabled?: boolean
   empty_response_retry?: boolean
+  image_server_error_retry?: boolean
   parameter_overrides?: ParameterOverrideRuleDto[]
 }
 
@@ -171,6 +173,7 @@ export interface GroupEffectiveConfigDto {
   codex_live_mode: CodexLiveMode
   responses_websocket_enabled: boolean
   empty_response_retry: boolean
+  image_server_error_retry: boolean
 }
 
 export type {
@@ -420,6 +423,9 @@ function projectRuntimeConfig(
   }
   if (complete || Object.prototype.hasOwnProperty.call(record, 'empty_response_retry')) {
     result.empty_response_retry = projectBoolean(record.empty_response_retry)
+  }
+  if (complete || Object.prototype.hasOwnProperty.call(record, 'image_server_error_retry')) {
+    result.image_server_error_retry = projectBoolean(record.image_server_error_retry)
   }
   if (!complete && Object.prototype.hasOwnProperty.call(record, 'parameter_overrides')) {
     result.parameter_overrides = projectParameterOverrides(record.parameter_overrides)

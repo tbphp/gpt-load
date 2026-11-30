@@ -379,6 +379,7 @@ function sectionForKey(key: RuntimeSettingKey): SettingsSection {
     key === 'retry_count' ||
     key === 'blacklist_threshold' ||
     key === 'empty_response_retry' ||
+    key === 'image_server_error_retry' ||
     key === 'validation_interval'
   )
     return 'reliability'

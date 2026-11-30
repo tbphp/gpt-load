@@ -368,6 +368,9 @@ export default {
         empty_response_retry: 'Empty response detection',
         emptyResponseRetryHelp:
           'Applies to streaming chat requests only. When upstream finishes normally without producing anything, the attempt counts as a failure and the next candidate is tried, without cooling down or blacklisting the credential. The empty response is still delivered once retries are exhausted. Prewarm, continuation and conversation requests are exempt.',
+        image_server_error_retry: 'Image 5xx retry',
+        imageServerErrorRetryHelp:
+          'Applies to image generation and edit requests (/v1/images/generations and /v1/images/edits) only. When upstream returns an explicit HTTP 5xx response before anything is committed downstream, the current group is skipped and the next candidate is tried. Timeouts, disconnects, non-5xx errors, and committed streams are never retried. Image requests are not strictly idempotent and carry a small risk of duplicate upstream billing.',
         responses_websocket_enabled: 'Responses WebSocket',
         websocketHelp:
           'Disabling closes this group’s WS connections and interrupts generation immediately; HTTP/SSE remains available.',

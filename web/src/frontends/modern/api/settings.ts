@@ -37,6 +37,7 @@ export const settingSwitches = [
   'affinity_enabled',
   'responses_websocket_enabled',
   'empty_response_retry',
+  'image_server_error_retry',
   'models_dev_auto_sync_enabled',
 ] as const
 export type SettingSwitch = (typeof settingSwitches)[number]

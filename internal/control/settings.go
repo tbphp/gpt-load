@@ -67,6 +67,7 @@ type SettingsValuesResponse struct {
 	CodexLiveMode                    state.CodexLiveMode   `json:"codex_live_mode"`
 	ResponsesWebsocketEnabled        bool                  `json:"responses_websocket_enabled"`
 	EmptyResponseRetry               bool                  `json:"empty_response_retry"`
+	ImageServerErrorRetry            bool                  `json:"image_server_error_retry"`
 	AffinityTTL                      int64                 `json:"affinity_ttl"`
 	AffinityCapacity                 int                   `json:"affinity_capacity"`
 	ValidationInterval               int64                 `json:"validation_interval"`
@@ -487,6 +488,7 @@ func mapSettingsResponse(
 			CodexLiveMode:                    settings.CodexLiveMode,
 			ResponsesWebsocketEnabled:        settings.ResponsesWebsocketEnabled,
 			EmptyResponseRetry:               settings.EmptyResponseRetry,
+			ImageServerErrorRetry:            settings.ImageServerErrorRetry,
 			GlobalConcurrencyLimit:           settings.GlobalConcurrencyLimit,
 			DefaultAccessKeyConcurrencyLimit: settings.DefaultAccessKeyConcurrencyLimit,
 			DefaultGroupConcurrencyLimit:     settings.DefaultGroupConcurrencyLimit,

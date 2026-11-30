@@ -101,6 +101,18 @@ function setEmptyResponseRetry(value: boolean): void {
   publish('empty_response_retry', draft)
 }
 
+const imageServerErrorRetryValue = computed(() =>
+  props.base.settings.values.image_server_error_retry
+    ? t('settings.runtime.enabled')
+    : t('settings.runtime.disabled'),
+)
+
+function setImageServerErrorRetry(value: boolean): void {
+  const draft = cloneDraft()
+  draft.values.image_server_error_retry = value
+  publish('image_server_error_retry', draft)
+}
+
 function validationIntervalValue(): string {
   if (isPendingRestore('validation_interval')) return t('settings.runtime.resetPending')
   return t('settings.runtime.effectiveValue', {
@@ -197,6 +209,32 @@ function validationIntervalError(): string | undefined {
             :disabled="disabled"
             :label="t('settings.runtime.empty_response_retry')"
             @update:model-value="setEmptyResponseRetry"
+          />
+        </template>
+      </SettingRow>
+
+      <SettingRow
+        :label="t('settings.runtime.image_server_error_retry')"
+        :value="
+          isPendingRestore('image_server_error_retry')
+            ? t('settings.runtime.resetPending')
+            : imageServerErrorRetryValue
+        "
+        :help="t('settings.runtime.imageServerErrorRetryHelp')"
+        :source-label="sourceLabel('image_server_error_retry')"
+        :action-label="actionLabel('image_server_error_retry')"
+        :overridden="hasOverride('image_server_error_retry')"
+        :pending-restore="isPendingRestore('image_server_error_retry')"
+        :disabled="disabled"
+        @toggle="toggleOverride('image_server_error_retry')"
+      >
+        <template #control>
+          <AppSwitch
+            id="settings-value-image_server_error_retry"
+            :model-value="draft.values.image_server_error_retry"
+            :disabled="disabled"
+            :label="t('settings.runtime.image_server_error_retry')"
+            @update:model-value="setImageServerErrorRetry"
           />
         </template>
       </SettingRow>

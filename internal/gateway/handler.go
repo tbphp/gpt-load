@@ -1087,6 +1087,7 @@ func (handler *Handler) executeAttempts(
 			ErrorRules:               selection.Group.ErrorRules,
 			DefaultRateLimitCooldown: defaultRateLimitCooldown,
 			CredentialRefreshable:    credentialRefreshable,
+			ImageServerErrorRetry:    selection.Group.ImageServerErrorRetry,
 			Method:                   method,
 			Operation:                operation,
 		}

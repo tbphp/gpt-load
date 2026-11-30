@@ -152,6 +152,7 @@ export const zhCN = {
     blacklist_threshold: '连续失败拉黑阈值',
     affinity_enabled: '会话亲和',
     empty_response_retry: '空回检测',
+    image_server_error_retry: '生图 5xx 重试',
     responses_websocket_enabled: 'Responses WebSocket',
   },
 }
@@ -319,6 +320,7 @@ export const enUS: typeof zhCN = {
     blacklist_threshold: 'Consecutive failure threshold',
     affinity_enabled: 'Session affinity',
     empty_response_retry: 'Empty response detection',
+    image_server_error_retry: 'Image 5xx retry',
     responses_websocket_enabled: 'Responses WebSocket',
   },
 }
@@ -483,6 +485,7 @@ export const jaJP: typeof zhCN = {
     blacklist_threshold: '連続失敗のしきい値',
     affinity_enabled: 'セッションアフィニティ',
     empty_response_retry: '空応答の検出',
+    image_server_error_retry: '画像 5xx リトライ',
     responses_websocket_enabled: 'Responses WebSocket',
   },
 }

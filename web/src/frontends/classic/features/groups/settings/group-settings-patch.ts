@@ -92,6 +92,8 @@ function cloneOverrides(value: GroupRuntimeConfigDto): GroupRuntimeConfigDto {
     next.responses_websocket_enabled = value.responses_websocket_enabled
   if (value.empty_response_retry !== undefined)
     next.empty_response_retry = value.empty_response_retry
+  if (value.image_server_error_retry !== undefined)
+    next.image_server_error_retry = value.image_server_error_retry
   if (value.parameter_overrides?.length)
     next.parameter_overrides = cloneParameterOverrides(value.parameter_overrides)
   return next

@@ -63,6 +63,7 @@ export const zhCN = {
     affinity_ttl: '亲和有效期',
     affinity_capacity: '亲和缓存容量',
     empty_response_retry: '空回检测',
+    image_server_error_retry: '生图 5xx 重试',
     responses_websocket_enabled: 'Responses WebSocket',
     proxy_config: '上游代理',
     first_byte_timeout: '响应 / 流式首事件超时',
@@ -96,6 +97,8 @@ export const zhCN = {
     responses_websocket_enabled: '关闭会断开受影响的 WebSocket 连接并中断生成，HTTP/SSE 不受影响。',
     empty_response_retry:
       '仅流式对话生效。上游正常结束却没有任何产出时换下一个候选重试，不冷却也不拉黑凭据；预热与会话续接请求不参与判定。',
+    image_server_error_retry:
+      '仅对生图与修图接口生效，分组可覆盖。收到上游明确 HTTP 5xx 且尚未向下游提交响应时跳过当前分组并切换下一候选重试；超时、断连与已提交流不重试。生图非严格幂等，重放存在极小概率重复计费风险。',
     proxy_config: '分组与账号可单独覆盖此代理。',
     first_byte_timeout: '等待原生响应或流式首个事件的最长时间。',
     request_timeout: '一次上游尝试允许的总时长。',
@@ -245,6 +248,7 @@ export const enUS = {
     affinity_ttl: 'Affinity lifetime',
     affinity_capacity: 'Affinity cache capacity',
     empty_response_retry: 'Empty response detection',
+    image_server_error_retry: 'Image 5xx retry',
     responses_websocket_enabled: 'Responses WebSocket',
     proxy_config: 'Upstream proxy',
     first_byte_timeout: 'Response / first stream event timeout',
@@ -283,6 +287,8 @@ export const enUS = {
       'Disabling disconnects affected WebSocket sessions and interrupts generation. HTTP/SSE is unaffected.',
     empty_response_retry:
       'Streaming chat only. When upstream finishes without producing anything, the next candidate is tried without cooling down or blacklisting the credential. Prewarm, continuation and conversation requests are exempt.',
+    image_server_error_retry:
+      'Applies to image generation and edit requests; groups can override this. Retries the next candidate after skipping the failing group on an explicit upstream HTTP 5xx before response commit; timeouts, disconnects, and committed streams are never retried. Image requests are not strictly idempotent and carry a small risk of duplicate billing.',
     proxy_config: 'Groups and credentials may override this proxy.',
     first_byte_timeout: 'Maximum wait for the native response or first streaming event.',
     request_timeout: 'Total time allowed for one upstream attempt.',
@@ -437,6 +443,7 @@ export const jaJP = {
     affinity_ttl: '親和性の有効期間',
     affinity_capacity: '親和性キャッシュ容量',
     empty_response_retry: '空応答の検出',
+    image_server_error_retry: '画像 5xx リトライ',
     responses_websocket_enabled: 'Responses WebSocket',
     proxy_config: '上流プロキシ',
     first_byte_timeout: '応答 / ストリーム初回イベントの待機時間',
@@ -474,6 +481,8 @@ export const jaJP = {
       '無効にすると対象の WebSocket 接続を切断し生成を中断します。HTTP/SSE には影響しません。',
     empty_response_retry:
       'ストリーミングの対話のみ対象です。上流が何も生成せずに完了した場合は次の候補で再試行し、クールダウンやブラックリスト登録は行いません。プリウォームと継続リクエストは対象外です。',
+    image_server_error_retry:
+      '画像生成・編集リクエストのみ対象で、グループ単位で上書きできます。応答確定前に上流から明示的な HTTP 5xx を受け取った場合、該当グループをスキップして次の候補で再試行します。タイムアウト・切断・確定済みストリームは再試行しません。画像リクエストは厳密な冪等性を持たず、わずかな重複課金リスクがあります。',
     proxy_config: 'グループと認証情報で上書きできます。',
     first_byte_timeout: '元の応答または最初のストリームイベントを待つ上限時間。',
     request_timeout: '1 回の上流試行に許可する合計時間。',

@@ -356,6 +356,9 @@ export default {
         empty_response_retry: '空回检测',
         emptyResponseRetryHelp:
           '仅对流式对话请求生效。上游正常结束但没有任何产出时，视为一次失败并换下一个候选重试，不冷却也不拉黑凭据；重试用尽后仍把空响应交给客户端。预热与会话续接请求不参与判定。',
+        image_server_error_retry: '生图 5xx 重试',
+        imageServerErrorRetryHelp:
+          '仅对生图请求（/v1/images/generations 与 /v1/images/edits）生效。上游返回明确 HTTP 5xx 且尚未向客户端提交响应时，跳过当前分组并切换下一个候选重试；超时、断连、非 5xx 与已提交响应不重试。生图非严格幂等，重放存在极小概率重复计费风险。',
         responses_websocket_enabled: 'Responses WebSocket',
         websocketHelp: '关闭会立即断开本分组的 WS 连接并中断生成，HTTP/SSE 不受影响。',
         affinity_enabled: '请求亲和',

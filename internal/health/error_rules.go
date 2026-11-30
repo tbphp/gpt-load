@@ -149,7 +149,8 @@ func (rules ErrorRules) apply(base Decision, attempt ExecutionAttempt, ctx Decis
 		if result.Effect == EffectCooldownCredential || result.Effect == EffectCooldownModel {
 			result.CooldownUntil = attempt.Now.Add(time.Duration(rule.CooldownSeconds) * time.Second)
 		}
-		if result.Retry != RetryNone {
+		if result.Retry != RetryNone &&
+			!(base.Category == FailureCategoryUpstreamHostError && imageServerErrorRetryEligible(attempt, ctx)) {
 			if !retryableUpstreamResponse(attempt) {
 				result.Retry, result.RuleID = RetryNone, "safety.replay_unknown"
 			} else if !requestMayReplayAfterResponse(ctx) && evidence.ReplaySafety != execution.ReplaySafetyRejectedBeforeProcessing {
