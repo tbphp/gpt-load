@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gpt-load/internal/outboundproxy"
 )
@@ -190,6 +191,45 @@ func TestHTTPClientManagerMapsValidatedOutboundProxyModes(t *testing.T) {
 	}
 	if len(manager.clients) != 0 {
 		t.Fatalf("operation-scoped proxy clients retained in shared cache: %d", len(manager.clients))
+	}
+}
+
+func TestHTTPSProxyDialHonorsConnectTimeout(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	// The listener accepts TCP handshakes without answering the TLS handshake.
+	for _, test := range []struct {
+		name          string
+		connect, call time.Duration
+		wantCallerErr error
+	}{
+		{name: "configured timeout", connect: 25 * time.Millisecond, call: time.Second},
+		{name: "shorter caller deadline", connect: time.Second, call: 25 * time.Millisecond, wantCallerErr: context.DeadlineExceeded},
+		{name: "no configured timeout", call: 25 * time.Millisecond, wantCallerErr: context.DeadlineExceeded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, err := NewHTTPClientManager().NewClientForOutboundProxy(
+				&Config{ConnectTimeout: test.connect},
+				outboundproxy.Effective{Config: outboundproxy.Config{
+					Mode: outboundproxy.ModeCustom, URL: "https://" + listener.Addr().String(),
+				}},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), test.call)
+			defer cancel()
+			conn, err := client.Transport.(*http.Transport).DialContext(ctx, "tcp", "example.invalid:80")
+			if conn != nil {
+				defer conn.Close()
+			}
+			if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != test.wantCallerErr {
+				t.Fatalf("dial error = %v, caller context error = %v, want dial deadline exceeded and caller error %v", err, ctx.Err(), test.wantCallerErr)
+			}
+		})
 	}
 }
 
