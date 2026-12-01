@@ -3,7 +3,7 @@ export function validProxyURL(value: string): boolean {
     const url = new URL(value)
     const authority = value.slice(value.indexOf('://') + 3).split('/')[0] ?? ''
     return (
-      ['http:', 'socks5:'].includes(url.protocol) &&
+      ['http:', 'https:', 'socks5:'].includes(url.protocol) &&
       Boolean(url.hostname) &&
       !value.includes('?') &&
       !value.includes('#') &&

@@ -156,7 +156,7 @@ export const zhCN = {
     experimental: '请检查决策分组、模型、审计规则和阈值。',
     number: '请输入 {min}–{max} 之间的整数。',
     autoModel: '请补全自动入口、兜底、预设与合法参数覆盖。',
-    proxy: '请输入有效的 http:// 或 socks5:// 代理地址。',
+    proxy: '请输入有效的 http://、https:// 或 socks5:// 代理地址。',
     origins: '来源须唯一且包含协议；* 只能单独使用，且不能同时允许凭据。',
     methods: '请输入不重复的有效 HTTP 方法。',
     headers: '请输入不重复的 Header 名称；* 只能单独使用。',
@@ -347,7 +347,7 @@ export const enUS = {
     experimental: 'Check the decision group, model, audit rules, and thresholds.',
     number: 'Enter an integer between {min} and {max}.',
     autoModel: 'Complete automatic entries, fallbacks, presets and valid override rules.',
-    proxy: 'Enter a valid http:// or socks5:// proxy URL.',
+    proxy: 'Enter a valid http://, https://, or socks5:// proxy URL.',
     origins:
       'Origins must be unique and include a scheme. * must stand alone and cannot allow credentials.',
     methods: 'Enter unique, valid HTTP methods.',
@@ -537,7 +537,7 @@ export const jaJP = {
     experimental: '判定グループ、モデル、ルール、しきい値を確認してください。',
     number: '{min}～{max} の整数を入力してください。',
     autoModel: '自動入口、フォールバック、プリセット、有効な上書きルールを入力してください。',
-    proxy: '有効な http:// または socks5:// プロキシ URL を入力してください。',
+    proxy: '有効な http://、https://、または socks5:// プロキシ URL を入力してください。',
     origins:
       '重複のないスキーム付きオリジンを入力してください。* は単独で、認証情報を許可しない場合のみ利用できます。',
     methods: '重複のない有効な HTTP メソッドを入力してください。',

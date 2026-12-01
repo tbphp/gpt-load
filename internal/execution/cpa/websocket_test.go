@@ -6,15 +6,64 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 
 	"gpt-load/internal/channel"
 	"gpt-load/internal/execution"
 	"gpt-load/internal/health"
 	"gpt-load/internal/subscription/providers/codex"
+	"gpt-load/internal/testutil/httpsproxytest"
 )
+
+func TestCodexResponsesWebSocketUsesHTTPSProxy(t *testing.T) {
+	if !httpsproxytest.Isolated(t) {
+		return
+	}
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("proxy authentication reached the upstream")
+		}
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		if _, _, err := conn.ReadMessage(); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"id":"resp_proxy","object":"response","status":"completed"}}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer upstream.Close()
+	auth := url.UserPassword("proxy-user", "proxy-secret")
+	proxy := httpsproxytest.New(t, upstream.URL, auth)
+	httpsproxytest.Trust(proxy.Server, upstream)
+	endpoint, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint.User = auth
+	session, err := codex.NewWSSession(codex.WSSessionOptions{
+		CredentialID: "fixture", Credential: codex.Credential{Type: "codex", AccessToken: "fixture-access", RefreshToken: "fixture-refresh", AccountID: "fixture-account"},
+		BaseURL: upstream.URL, ProxyURL: endpoint.String(), TurnTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	result, err := session.ExecuteTurn(t.Context(), json.RawMessage(`{"model":"test","input":"hello","store":false}`), nil)
+	if err != nil || result.ResponseID != "resp_proxy" || proxy.Connects.Load() != 1 {
+		t.Fatalf("WebSocket result = %+v, err = %v, CONNECTs = %d", result, err, proxy.Connects.Load())
+	}
+}
 
 func TestWebsocketUnsentNetworkFailureCanSelectAnotherCandidate(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

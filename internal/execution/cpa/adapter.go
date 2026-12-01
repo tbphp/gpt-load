@@ -23,6 +23,7 @@ import (
 	"gpt-load/internal/execution"
 	"gpt-load/internal/execution/responsealias"
 	"gpt-load/internal/execution/responsemodel"
+	"gpt-load/internal/outboundproxy"
 	platformredact "gpt-load/internal/platform/redact"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/reasoning"
@@ -859,14 +860,20 @@ func streamConsumerStopped(
 	}
 }
 
-func safeErrorSummary(err error, redactionValues []string) string {
+func safeErrorSummary(ctx context.Context, err error, status int, redactionValues []string) string {
 	fallback := "subscription upstream request failed"
 	if err == nil {
 		return fallback
 	}
-	summary := platformredact.ExtractErrorMessage([]byte(err.Error()))
+	message := err.Error()
+	if status == 0 {
+		if network, ok := subscriptionruntime.NetworkFromContext(ctx); ok {
+			message = outboundproxy.RedactHTTPSProxyError(network.Proxy, message)
+		}
+	}
+	summary := platformredact.ExtractErrorMessage([]byte(message))
 	if summary == "" {
-		summary = err.Error()
+		summary = message
 	}
 	summary = platformredact.New().String(summary, redactionValues...)
 	summary = strings.Join(strings.Fields(strings.ToValidUTF8(summary, "\uFFFD")), " ")

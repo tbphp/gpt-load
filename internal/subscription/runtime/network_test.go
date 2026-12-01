@@ -17,6 +17,7 @@ func TestHTTPClientUsesFrozenProxyMode(t *testing.T) {
 	}{
 		{name: "direct", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeDirect}, Source: outboundproxy.SourceCredential}},
 		{name: "http", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "http://user:password@proxy.example.com:8080"}, Source: outboundproxy.SourceGroup}, wantProxy: true},
+		{name: "https", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "https://proxy.example.com:8443"}, Source: outboundproxy.SourceGlobal}},
 		{name: "socks5", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "socks5://user:password@proxy.example.com:1080"}, Source: outboundproxy.SourceGlobal}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -36,14 +37,14 @@ func TestHTTPClientUsesFrozenProxyMode(t *testing.T) {
 	}
 }
 
-func TestHTTPClientRejectsHTTPSProxy(t *testing.T) {
+func TestHTTPClientRejectsUnsupportedProxy(t *testing.T) {
 	t.Parallel()
 
 	ctx := WithNetworkContext(t.Context(), NetworkContext{Proxy: outboundproxy.Effective{
-		Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "https://proxy.example.com:8443"},
+		Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "ftp://proxy.example.com:8443"},
 		Source: outboundproxy.SourceGlobal,
 	}})
 	if _, err := HTTPClient(ctx); err == nil {
-		t.Fatal("HTTPClient() accepted an HTTPS proxy")
+		t.Fatal("HTTPClient() accepted an unsupported proxy")
 	}
 }

@@ -143,13 +143,7 @@ func proxySettingsForAttempt(effective outboundproxy.Effective) (cpaProxySetting
 	case outboundproxy.ModeEnvironment:
 		return cpaProxySettings{FromEnvironment: true}, nil
 	case outboundproxy.ModeCustom:
-		switch {
-		case len(effective.Config.URL) >= len("http://") && effective.Config.URL[:len("http://")] == "http://",
-			len(effective.Config.URL) >= len("socks5://") && effective.Config.URL[:len("socks5://")] == "socks5://":
-			return cpaProxySettings{URL: effective.Config.URL}, nil
-		default:
-			return cpaProxySettings{}, outboundproxy.ErrInvalidConfig
-		}
+		return cpaProxySettings{URL: effective.Config.URL}, nil
 	default:
 		return cpaProxySettings{}, outboundproxy.ErrInvalidConfig
 	}

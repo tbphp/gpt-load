@@ -245,7 +245,7 @@ func (*grokProviderBridge) ClassifyError(
 		evidence.Hint = execution.FailureHintHostError
 	}
 	if evidence.Summary == "" {
-		evidence.Summary = safeErrorSummary(err, credential.redactionValues())
+		evidence.Summary = safeErrorSummary(ctx, err, status, credential.redactionValues())
 	}
 	annotateProviderErrorEvidence(evidence, err)
 	if status == http.StatusTooManyRequests && strings.Contains(strings.ToLower(code), "free-usage-exhausted") {

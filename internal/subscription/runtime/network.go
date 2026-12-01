@@ -59,6 +59,9 @@ func HTTPClient(ctx context.Context) (*http.Client, error) {
 		switch endpoint.Scheme {
 		case "http":
 			transport.Proxy = http.ProxyURL(endpoint)
+		case "https":
+			transport.Proxy = nil
+			transport.DialContext = outboundproxy.HTTPSDialContext(endpoint)
 		case "socks5":
 			var auth *proxy.Auth
 			if endpoint.User != nil {

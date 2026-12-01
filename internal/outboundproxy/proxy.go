@@ -102,7 +102,7 @@ func normalizeCustom(endpoint string) (Config, error) {
 	}
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
 	switch parsed.Scheme {
-	case "http", "socks5":
+	case "http", "https", "socks5":
 	default:
 		return Config{}, ErrInvalidConfig
 	}
@@ -155,7 +155,7 @@ func CanonicalConnection(input Config) (Config, error) {
 		}
 		port = strconv.FormatUint(number, 10)
 	}
-	if endpoint.Scheme == "http" && port == "80" {
+	if (endpoint.Scheme == "http" && port == "80") || (endpoint.Scheme == "https" && port == "443") {
 		port = ""
 	}
 	if port != "" {

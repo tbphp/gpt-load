@@ -124,7 +124,9 @@ export function isValidProxyURL(value: string): boolean {
   }
 
   const lowerValue = value.toLowerCase()
-  if (!lowerValue.startsWith('http://') && !lowerValue.startsWith('socks5://')) return false
+  if (!['http://', 'https://', 'socks5://'].some((scheme) => lowerValue.startsWith(scheme))) {
+    return false
+  }
 
   let parsed: URL
   try {
@@ -133,7 +135,7 @@ export function isValidProxyURL(value: string): boolean {
     return false
   }
 
-  if (!['http:', 'socks5:'].includes(parsed.protocol) || parsed.hostname === '') {
+  if (!['http:', 'https:', 'socks5:'].includes(parsed.protocol) || parsed.hostname === '') {
     return false
   }
   const authorityStart = value.indexOf('://') + 3

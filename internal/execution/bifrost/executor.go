@@ -1524,8 +1524,11 @@ func credentialSecrets(credential channel.Credential) []string {
 	return result
 }
 
+type proxyErrorPolicyKey struct{}
+
 func (r *Runtime) newSDKContext(parent context.Context, spec execution.AttemptSpec, directKey schemas.Key) *schemas.BifrostContext {
 	bifrostContext := schemas.NewBifrostContext(parent, schemas.NoDeadline)
+	bifrostContext.SetValue(proxyErrorPolicyKey{}, spec.Proxy)
 	bifrostContext.SetValue(schemas.BifrostContextKeyRequestID, spec.RequestID)
 	bifrostContext.SetValue(schemas.BifrostContextKeyDirectKey, directKey)
 	bifrostContext.SetValue(

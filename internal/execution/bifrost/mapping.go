@@ -17,6 +17,7 @@ import (
 
 	"gpt-load/internal/dialect"
 	"gpt-load/internal/execution"
+	"gpt-load/internal/outboundproxy"
 	platformheader "gpt-load/internal/platform/httpheader"
 	platformredact "gpt-load/internal/platform/redact"
 	"gpt-load/internal/usage"
@@ -686,6 +687,10 @@ func errorEvidence(
 	typeValue = sanitizeEvidenceValue(typeValue, secrets)
 	codeValue = sanitizeEvidenceValue(codeValue, secrets)
 	synthetic := typeValue == schemas.RequestTimedOut || typeValue == schemas.RequestCancelled || typeValue == schemas.ProviderConnectionFailed
+	if synthetic && bifrostContext != nil {
+		proxy, _ := bifrostContext.Value(proxyErrorPolicyKey{}).(outboundproxy.Effective)
+		messageValue = outboundproxy.RedactHTTPSProxyError(proxy, messageValue)
+	}
 	status := 0
 	if bifrostError.StatusCode != nil && *bifrostError.StatusCode >= 100 && *bifrostError.StatusCode <= 599 {
 		status = *bifrostError.StatusCode
