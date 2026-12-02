@@ -1,4 +1,7 @@
 import { numberFormatter, relativeTimeFormatter } from '@modern/components/ui/intl-formatters'
+
+export { formatRemainingDuration } from '@shared/remaining-duration'
+
 export function formatCompactNumber(value: number, locale: string): string {
   void locale
   return numberFormatter('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
@@ -15,28 +18,6 @@ export function formatByteSize(bytes: number, locale: string): string {
   }
   const formatter = numberFormatter(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 })
   return `${formatter.format(value)}${units[unit]}`
-}
-
-export function formatRemainingDuration(milliseconds: number, locale: string): string {
-  void locale
-  const minutes = Math.max(0, Math.ceil(milliseconds / 60000))
-  const hours = Math.floor(minutes / 60)
-  const duration =
-    hours >= 24
-      ? ([
-          [Math.floor(hours / 24), 'day'],
-          [hours % 24, 'hour'],
-        ] as const)
-      : hours > 0
-        ? ([
-            [hours, 'hour'],
-            [minutes % 60, 'minute'],
-          ] as const)
-        : ([[minutes, 'minute']] as const)
-  return duration
-    .filter(([value]) => value > 0 || minutes === 0)
-    .map(([value, unit]) => `${value}${{ day: 'd', hour: 'h', minute: 'm' }[unit]}`)
-    .join(' ')
 }
 
 export function formatRelativeInstant(value: number, now: number, locale: string): string {
