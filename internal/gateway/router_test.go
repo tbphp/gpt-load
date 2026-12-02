@@ -84,6 +84,11 @@ func TestDataPlaneEndpointCatalogDeclaresCompleteHTTPRoutes(t *testing.T) {
 			methods: []string{http.MethodPost},
 			path:    "/v1/embeddings",
 		},
+		{
+			name:    "data.openai.decisions",
+			methods: []string{http.MethodPost},
+			path:    "/v1/decisions",
+		},
 		{name: "data.rerank", methods: []string{http.MethodPost}, path: "/v1/rerank"},
 		{name: "data.decisions", methods: []string{http.MethodPost}, path: "/v1/systemone"},
 		{name: "data.audio.speech", methods: []string{http.MethodPost}, path: "/v1/audio/speech"},
@@ -264,6 +269,12 @@ func TestDataPlaneEndpointCatalogResolvesProtocolAndKind(t *testing.T) {
 			name: "OpenAI embeddings", endpoint: "data.openai.embeddings",
 			method: http.MethodPost, path: "/v1/embeddings",
 			want:      route{Protocol: protocol.OpenAIEmbeddings, Kind: endpointForward},
+			validPath: true,
+		},
+		{
+			name: "OpenAI decisions", endpoint: "data.openai.decisions",
+			method: http.MethodPost, path: "/v1/decisions",
+			want:      route{Protocol: protocol.OpenAIDecisions, Kind: endpointForward},
 			validPath: true,
 		},
 		{

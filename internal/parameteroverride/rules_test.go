@@ -289,6 +289,8 @@ func TestRulesUseFixedOperationAllowlist(t *testing.T) {
 		{protocol.OpenAIResponses, execution.OperationResponsesCreate, true},
 		{protocol.OpenAIImages, execution.OperationImagesGenerate, true},
 		{protocol.OpenAIEmbeddings, execution.OperationEmbeddingsCreate, true},
+		{protocol.OpenAIDecisions, execution.OperationDecisionsCreate, true},
+		{protocol.OpenAIDecisions, execution.OperationProbe, false},
 		{protocol.Decisions, execution.OperationDecisionsCreate, true},
 		{protocol.AudioSpeech, execution.OperationAudioSpeech, true},
 		{protocol.Anthropic, execution.OperationChatCompletion, true},

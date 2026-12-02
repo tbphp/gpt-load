@@ -139,6 +139,7 @@ Codex、Claude、Antigravity 的 OAuth 客户端使用固定回调端口。Compo
 | OpenAI Responses        | `/v1/responses` 及其资源路径                                       |
 | OpenAI Images           | `POST /v1/images/...`                                              |
 | OpenAI Embeddings       | `POST /v1/embeddings`                                              |
+| OpenAI Decisions        | `POST /v1/decisions`                                               |
 | Rerank                  | `POST /v1/rerank`                                                  |
 | Audio Speech            | `POST /v1/audio/speech`                                            |
 | Mistral 原生            | `/v1/ocr`、`/v1/audio/transcriptions` |

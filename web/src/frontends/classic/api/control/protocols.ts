@@ -16,6 +16,10 @@ export const protocolCatalog = [
     supportsProtocolOnlyRouting: false,
   },
   {
+    value: 'openai-decisions',
+    supportsProtocolOnlyRouting: false,
+  },
+  {
     value: 'codex-live',
     supportsProtocolOnlyRouting: false,
   },

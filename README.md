@@ -139,6 +139,7 @@ When working over SSH or from a remote browser, the browser's `localhost` may no
 | OpenAI Responses        | `/v1/responses` and its resource paths                             |
 | OpenAI Images           | `POST /v1/images/...`                                              |
 | OpenAI Embeddings       | `POST /v1/embeddings`                                              |
+| OpenAI Decisions        | `POST /v1/decisions`                                               |
 | Rerank                  | `POST /v1/rerank`                                                  |
 | Audio Speech            | `POST /v1/audio/speech`                                            |
 | Mistral native          | `/v1/ocr`, `/v1/audio/transcriptions` |

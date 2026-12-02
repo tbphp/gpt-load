@@ -19,6 +19,7 @@ const (
 	openAIImagesGenerationsPath = "/v1/images/generations"
 	openAIImagesEditsPath       = "/v1/images/edits"
 	openAIEmbeddingsPath        = "/v1/embeddings"
+	openAIDecisionsPath         = "/v1/decisions"
 	decisionsPath               = "/v1/systemone"
 )
 
@@ -121,6 +122,12 @@ func dataPlaneEndpointCatalog() []dataPlaneEndpoint {
 			methods: []string{http.MethodPost},
 			path:    openAIEmbeddingsPath,
 			resolve: staticRoute(protocol.OpenAIEmbeddings, endpointForward),
+		},
+		{
+			name:    "data.openai.decisions",
+			methods: []string{http.MethodPost},
+			path:    openAIDecisionsPath,
+			resolve: staticRoute(protocol.OpenAIDecisions, endpointForward),
 		},
 		{name: "data.rerank", methods: []string{http.MethodPost}, path: "/v1/rerank", resolve: staticRoute(protocol.Rerank, endpointForward)},
 		{name: "data.decisions", methods: []string{http.MethodPost}, path: decisionsPath, resolve: staticRoute(protocol.Decisions, endpointForward)},
