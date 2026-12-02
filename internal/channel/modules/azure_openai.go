@@ -47,6 +47,8 @@ func AzureOpenAI() spec.Module {
 				spec.NewRoute(protocol.OpenAIResponses, execution.OperationProbe, execution.RouteConverted),
 				spec.NewRoute(protocol.OpenAIEmbeddings, execution.OperationEmbeddingsCreate, execution.RouteConverted),
 				spec.NewRoute(protocol.OpenAIEmbeddings, execution.OperationProbe, execution.RouteConverted),
+				spec.NewRoute(protocol.OpenAIDecisions, execution.OperationDecisionsCreate, execution.RouteConverted),
+				spec.NewRoute(protocol.OpenAIDecisions, execution.OperationProbe, execution.RouteConverted),
 				spec.NewRoute(protocol.Anthropic, execution.OperationChatCompletion, execution.RouteConverted),
 				spec.NewRoute(protocol.Anthropic, execution.OperationListModels, execution.RouteConverted),
 				spec.NewRoute(protocol.Anthropic, execution.OperationProbe, execution.RouteConverted),

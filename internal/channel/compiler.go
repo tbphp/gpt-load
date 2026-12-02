@@ -506,7 +506,8 @@ func validProtocolOperation(clientProtocol protocol.Protocol, operation executio
 		return false
 	case execution.OperationChatCompletion:
 		return clientProtocol != protocol.OpenAIResponses && clientProtocol != protocol.OpenAIImages &&
-			clientProtocol != protocol.OpenAIEmbeddings && clientProtocol != protocol.Rerank && clientProtocol != protocol.Decisions &&
+			clientProtocol != protocol.OpenAIEmbeddings && clientProtocol != protocol.OpenAIDecisions &&
+			clientProtocol != protocol.Rerank && clientProtocol != protocol.Decisions &&
 			clientProtocol != protocol.GeminiEmbeddings && clientProtocol != protocol.GeminiDecisions &&
 			clientProtocol != protocol.AudioSpeech && clientProtocol != protocol.Mistral
 	case execution.OperationCountTokens:
@@ -527,7 +528,7 @@ func validProtocolOperation(clientProtocol protocol.Protocol, operation executio
 	case execution.OperationRerank:
 		return clientProtocol == protocol.Rerank
 	case execution.OperationDecisionsCreate:
-		return clientProtocol == protocol.Decisions || clientProtocol == protocol.GeminiDecisions
+		return clientProtocol == protocol.Decisions || clientProtocol == protocol.GeminiDecisions || clientProtocol == protocol.OpenAIDecisions
 	case execution.OperationAudioSpeech:
 		return clientProtocol == protocol.AudioSpeech
 	case execution.OperationMistralOCR,
@@ -543,7 +544,8 @@ func validProtocolOperation(clientProtocol protocol.Protocol, operation executio
 		return clientProtocol == protocol.OpenAIEmbeddings || clientProtocol == protocol.GeminiEmbeddings
 	case execution.OperationListModels:
 		return clientProtocol != protocol.OpenAIResponses && clientProtocol != protocol.OpenAIImages &&
-			clientProtocol != protocol.OpenAIEmbeddings && clientProtocol != protocol.Rerank &&
+			clientProtocol != protocol.OpenAIEmbeddings && clientProtocol != protocol.OpenAIDecisions &&
+			clientProtocol != protocol.Rerank &&
 			clientProtocol != protocol.GeminiEmbeddings && clientProtocol != protocol.GeminiDecisions &&
 			clientProtocol != protocol.AudioSpeech && clientProtocol != protocol.Mistral
 	case execution.OperationProbe:

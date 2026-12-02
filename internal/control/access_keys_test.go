@@ -157,6 +157,7 @@ func TestAccessKeyCreateAcceptsAllEnabledProtocolsInCanonicalOrder(t *testing.T)
 				protocol.Gemini,
 				protocol.OpenAIImages,
 				protocol.OpenAIEmbeddings,
+				protocol.OpenAIDecisions,
 				protocol.CodexLive,
 				protocol.Rerank,
 				protocol.Decisions,
