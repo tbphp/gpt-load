@@ -446,7 +446,6 @@ func fetchAntigravityJSON(
 	case "onboardUser":
 		request.Header.Set("Accept", "*/*")
 		request.Header.Set("User-Agent", misc.AntigravityOnboardUserUserAgent(antigravityUserAgent))
-		request.Header.Set("X-Goog-Api-Client", misc.AntigravityGoogAPIClientUA)
 	}
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")

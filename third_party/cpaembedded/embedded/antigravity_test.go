@@ -129,22 +129,22 @@ func TestDiscoverAntigravityProjectUsesCPAControlPlaneHeaders(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/load":
-			if request.Header.Get("Accept") != "" || request.Header.Get("User-Agent") != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") ||
+			if request.Header.Get("Accept") != "" || request.Header.Get("User-Agent") != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") ||
 				request.Header.Get("X-Goog-Api-Client") != "" {
 				t.Fatalf("loadCodeAssist headers = %#v", request.Header)
 			}
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`))
 		case "/onboard":
-			if request.Header.Get("Accept") != "*/*" || request.Header.Get("User-Agent") != misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") ||
-				request.Header.Get("X-Goog-Api-Client") != misc.AntigravityGoogAPIClientUA {
+			if request.Header.Get("Accept") != "*/*" || request.Header.Get("User-Agent") != misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") ||
+				request.Header.Get("X-Goog-Api-Client") != "" {
 				t.Fatalf("onboardUser headers = %#v", request.Header)
 			}
 			var body map[string]any
 			err := json.NewDecoder(request.Body).Decode(&body)
 			metadata, metadataOK := body["metadata"].(map[string]any)
 			if err != nil || body["tier_id"] != "free-tier" ||
-				!metadataOK || metadata["ide_version"] != misc.AntigravityVersionFromUserAgent(misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)")) {
+				!metadataOK || metadata["ide_version"] != misc.AntigravityVersionFromUserAgent(misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)")) {
 				t.Fatalf("onboardUser body = %#v, error = %v", body, err)
 			}
 			writer.Header().Set("Content-Type", "application/json")
@@ -489,7 +489,7 @@ func TestDiscoverAntigravityModelsRejectsExcessiveModelMap(t *testing.T) {
 }
 
 func TestFetchAntigravityPlanUsesDefaultHubRequest(t *testing.T) {
-	const userAgent = "antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)"
+	const userAgent = "antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)"
 	calls := 0
 	client := &http.Client{Transport: claudeRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		calls++
@@ -928,7 +928,7 @@ func TestAntigravityExecutionOnlyBridgeNeverRefreshesPreparedNearExpiryToken(t *
 
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") {
 			t.Errorf("execution identity = %q; want the pinned client version", got)
 		}
 		if request.URL.Path != "/v1internal:generateContent" {
@@ -985,7 +985,7 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing
 
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") {
 			t.Errorf("stream identity = %q; want the pinned client version", got)
 		}
 		if request.URL.Path != "/v1internal:streamGenerateContent" {
@@ -1052,7 +1052,7 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *tes
 func TestAntigravityExecutionOnlyBridgeCountsTokensUpstreamForDeclaredProtocols(t *testing.T) {
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") {
 			t.Errorf("token-count identity = %q; want the pinned client version", got)
 		}
 		calls++
@@ -1153,54 +1153,6 @@ func TestAntigravityExecutionRequestUsesOnlyPrivateContinuityScope(t *testing.T)
 	fallback := prepareAntigravityExecutionRequest(ExecuteRequest{AttemptID: "attempt-one"})
 	if fallback.ContinuityKey == "" || antigravityExecutorOptions(fallback, "gemini", false).Metadata[cliproxyexecutor.ExecutionSessionMetadataKey] == "" {
 		t.Fatalf("fallback continuity = %#v", fallback)
-	}
-}
-
-func TestNormalizeAntigravityConvertedUsagePreservesReasoningAndCacheSemantics(t *testing.T) {
-	tests := []struct {
-		name   string
-		format string
-		stream bool
-		body   string
-		want   string
-	}{
-		{
-			name: "OpenAI chat unary already includes reasoning tokens", format: "openai",
-			body: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "OpenAI chat stream already includes reasoning tokens", format: "openai", stream: true,
-			body: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "Responses unary already includes reasoning tokens", format: "openai-response",
-			body: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "Responses stream already includes reasoning tokens", format: "openai-response", stream: true,
-			body: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "Anthropic unary subtracts cached input", format: "claude",
-			body: `{"usage":{"input_tokens":10,"cache_read_input_tokens":4,"output_tokens":3}}`,
-			want: `{"usage":{"input_tokens":6,"cache_read_input_tokens":4,"output_tokens":3}}`,
-		},
-		{
-			name: "Anthropic stream already has uncached input", format: "claude", stream: true,
-			body: `{"usage":{"input_tokens":6,"cache_read_input_tokens":4,"output_tokens":3}}`,
-			want: `{"usage":{"input_tokens":6,"cache_read_input_tokens":4,"output_tokens":3}}`,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := string(normalizeAntigravityConvertedUsage(test.format, test.stream, []byte(test.body))); got != test.want {
-				t.Fatalf("usage = %s, want %s", got, test.want)
-			}
-		})
 	}
 }
 

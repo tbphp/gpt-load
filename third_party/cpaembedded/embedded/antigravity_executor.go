@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -134,10 +135,11 @@ func NewAntigravityAuth(_ string, credential AntigravityCredential, baseURL stri
 	// token and owns durable refresh, so use an ephemeral far-future expiry and
 	// never pass a refresh token into this execution-only auth.
 	now := time.Now().UTC()
+	origin, _ := splitAntigravityBaseURL(baseURL)
 	return &cliproxyauth.Auth{
 		Provider: ProviderAntigravity,
 		Attributes: map[string]string{
-			"base_url":   strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+			"base_url":   origin,
 			"user_agent": antigravityUserAgent,
 		},
 		Metadata: map[string]any{
@@ -169,6 +171,9 @@ func (executor *antigravityHTTPExecutor) ExecuteCanonical(
 		return ExecuteResponse{}, err
 	}
 	request = prepareAntigravityExecutionRequest(request)
+	if err := rejectForeignAntigravityCompaction(request); err != nil {
+		return ExecuteResponse{}, err
+	}
 	request.ContinuityKey = targetContinuityScope(request.ContinuityKey, baseURL)
 	format := sdktranslator.FromString(request.Format)
 	auth := NewAntigravityAuth(credentialID, credential, baseURL)
@@ -187,7 +192,7 @@ func (executor *antigravityHTTPExecutor) ExecuteCanonical(
 			AppliedReasoningBudgetTokens: observation.reasoningBudgetTokens()}, normalizeAntigravityExecutionError(err)
 	}
 	return ExecuteResponse{
-		Payload: normalizeAntigravityConvertedUsage(request.Format, false, response.Payload), Headers: response.Headers.Clone(),
+		Payload: response.Payload, Headers: response.Headers.Clone(),
 		AppliedReasoningEffort:       observation.reasoningEffort(),
 		AppliedReasoningMode:         observation.reasoningMode(),
 		AppliedReasoningBudgetTokens: observation.reasoningBudgetTokens(),
@@ -247,6 +252,9 @@ func (executor *antigravityHTTPExecutor) ExecuteStreamCanonical(
 		return nil, err
 	}
 	request = prepareAntigravityExecutionRequest(request)
+	if err := rejectForeignAntigravityCompaction(request); err != nil {
+		return nil, err
+	}
 	request.ContinuityKey = targetContinuityScope(request.ContinuityKey, baseURL)
 	format := sdktranslator.FromString(request.Format)
 	auth := NewAntigravityAuth(credentialID, credential, baseURL)
@@ -268,7 +276,7 @@ func (executor *antigravityHTTPExecutor) ExecuteStreamCanonical(
 	go func() {
 		defer close(chunks)
 		for chunk := range response.Chunks {
-			converted := ExecuteStreamChunk{Payload: normalizeAntigravityConvertedUsage(request.Format, true, chunk.Payload)}
+			converted := ExecuteStreamChunk{Payload: chunk.Payload}
 			if chunk.Err != nil {
 				converted.Err = normalizeAntigravityExecutionError(chunk.Err)
 			}
@@ -316,6 +324,23 @@ func prepareAntigravityExecutionRequest(request ExecuteRequest) ExecuteRequest {
 	return request
 }
 
+// rejectForeignAntigravityCompaction 在发送前拒绝无法展开的 compaction。
+// CPA 8.1.9 起会丢弃这类条目后继续请求，静默丢失上下文，因此保留原有的 400 契约。
+func rejectForeignAntigravityCompaction(request ExecuteRequest) error {
+	for _, payload := range [][]byte{request.Payload, request.OriginalRequest} {
+		if !helps.HasResponsesCompactionItem(payload) {
+			continue
+		}
+		if _, err := helps.ExpandAntigravityCompactionCapsules(payload); err != nil {
+			return &AntigravityExecutionError{
+				status: http.StatusBadRequest, requestScoped: true,
+				summary: antigravityExecutionSummary(http.StatusBadRequest, "", ""),
+			}
+		}
+	}
+	return nil
+}
+
 func stripAntigravityReplayInputs(raw []byte) []byte {
 	if len(raw) == 0 {
 		return nil
@@ -345,38 +370,6 @@ func stripAntigravityReplayHeaders(headers http.Header) {
 			delete(headers, name)
 		}
 	}
-}
-
-func normalizeAntigravityConvertedUsage(format string, stream bool, raw []byte) []byte {
-	result := append([]byte(nil), raw...)
-	format = strings.TrimSpace(format)
-	switch format {
-	case "claude":
-		if stream {
-			return result
-		}
-		return subtractAntigravityUsageIntegers(result, "usage.input_tokens", "usage.cache_read_input_tokens")
-	default:
-		return result
-	}
-}
-
-func subtractAntigravityUsageIntegers(raw []byte, totalPath, cachedPath string) []byte {
-	total, totalOK := antigravityUsageInteger(raw, totalPath)
-	cached, cachedOK := antigravityUsageInteger(raw, cachedPath)
-	if !totalOK || !cachedOK {
-		return raw
-	}
-	uncached := total - cached
-	if uncached < 0 {
-		uncached = 0
-	}
-	updated, err := sjson.SetBytes(raw, totalPath, uncached)
-	if err != nil {
-		return raw
-	}
-	clear(raw)
-	return updated
 }
 
 func antigravityUsageInteger(raw []byte, path string) (int64, bool) {
@@ -485,9 +478,49 @@ func (executor *antigravityHTTPExecutor) executionContext(
 	if err != nil {
 		return nil, fmt.Errorf("prepare Antigravity execution transport: %w", err)
 	}
+	var base http.RoundTripper = transport
+	if origin, prefix := splitAntigravityBaseURL(baseURL); prefix != "" {
+		parsed, _ := url.Parse(origin)
+		base = antigravityPathPrefixRoundTripper{base: transport, host: parsed.Host, prefix: prefix}
+	}
 	return context.WithValue(ctx, "cliproxy.roundtripper", noRedirectRoundTripper{
-		base: transport, observation: observation,
+		base: base, observation: observation,
 	}), nil
+}
+
+// splitAntigravityBaseURL 拆出 CPA 可接受的 scheme://host 与路径前缀。
+// CPA 会丢弃带路径的 base_url 并回落官方端点，因此前缀由执行 transport 补回。
+func splitAntigravityBaseURL(baseURL string) (string, string) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return baseURL, ""
+	}
+	return parsed.Scheme + "://" + parsed.Host, strings.TrimRight(parsed.EscapedPath(), "/")
+}
+
+// antigravityPathPrefixRoundTripper 只为发往代理根 host 的请求补上路径前缀。
+type antigravityPathPrefixRoundTripper struct {
+	base   http.RoundTripper
+	host   string
+	prefix string
+}
+
+func (t antigravityPathPrefixRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != t.host {
+		return t.base.RoundTrip(req)
+	}
+	rawPath := t.prefix + req.URL.EscapedPath()
+	path, err := url.PathUnescape(rawPath)
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	req = req.Clone(req.Context())
+	req.URL.Path, req.URL.RawPath = path, rawPath
+	return t.base.RoundTrip(req)
 }
 
 func normalizeAntigravityExecutionError(err error) error {
