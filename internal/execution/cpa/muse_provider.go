@@ -245,7 +245,7 @@ func (*museProviderBridge) ClassifyError(
 		evidence.Hint = execution.FailureHintHostError
 	}
 	if evidence.Summary == "" {
-		evidence.Summary = safeErrorSummary(err, credential.redactionValues())
+		evidence.Summary = safeErrorSummary(ctx, err, status, credential.redactionValues())
 	}
 	annotateProviderErrorEvidence(evidence, err)
 	var scoped interface{ IsCredentialScoped() bool }

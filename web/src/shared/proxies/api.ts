@@ -4,7 +4,7 @@ export interface ProxyItem {
   id: number
   name: string
   display_url: string
-  scheme: 'http' | 'socks5'
+  scheme: 'http' | 'https' | 'socks5'
   has_auth: boolean
   enabled: boolean
   group_count: number

@@ -24,6 +24,7 @@ func TestProxySettingsForAttemptMapsFinalModesForCPA(t *testing.T) {
 		{name: "explicit direct", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeDirect}, Source: outboundproxy.SourceCredential}, want: cpaProxySettings{URL: "direct"}},
 		{name: "environment", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeEnvironment}, Source: outboundproxy.SourceEnvironment}, want: cpaProxySettings{FromEnvironment: true}},
 		{name: "http", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "http://user:password@proxy.example.com:8080"}, Source: outboundproxy.SourceGroup}, want: cpaProxySettings{URL: "http://user:password@proxy.example.com:8080"}},
+		{name: "https", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "https://user:password@proxy.example.com:8443"}, Source: outboundproxy.SourceGroup}, want: cpaProxySettings{URL: "https://user:password@proxy.example.com:8443"}},
 		{name: "socks5", effective: outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "socks5://proxy.example.com:1080"}, Source: outboundproxy.SourceGlobal}, want: cpaProxySettings{URL: "socks5://proxy.example.com:1080"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

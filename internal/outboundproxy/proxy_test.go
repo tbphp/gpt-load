@@ -1,10 +1,27 @@
 package outboundproxy
 
 import (
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
 )
+
+func TestHTTPSProxyErrorHidesAuthentication(t *testing.T) {
+	const username = "proxy-user"
+	const password = "proxy-user@password"
+	const escapedPassword = "proxy-user%40password"
+	encoded := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
+	endpoint := "https://" + username + ":" + escapedPassword + "@proxy.example.com"
+	message := "407 " + endpoint + " " + username + " " + password + " " + escapedPassword + " Basic " + encoded
+	effective := Effective{Config: Config{Mode: ModeCustom, URL: endpoint}}
+	got := RedactHTTPSProxyError(effective, message)
+	for _, secret := range []string{username, "password", encoded} {
+		if !strings.HasPrefix(got, "407 ") || strings.Contains(got, secret) {
+			t.Fatalf("redacted proxy error = %q", got)
+		}
+	}
+}
 
 func TestEnvironmentDetectsOnlyHTTPProxyVariables(t *testing.T) {
 	for _, key := range []string{
@@ -31,6 +48,8 @@ func TestNormalizeSupportsProductProxySchemes(t *testing.T) {
 		"http://proxy.example.com",
 		"http://proxy.example.com:8080",
 		"http://[::1]:8080",
+		"https://proxy.example.com",
+		"https://user:password@proxy.example.com:8443",
 		"socks5://user:password@proxy.example.com:1080",
 		"socks5://[2001:db8::1]:1080",
 	} {
@@ -55,7 +74,7 @@ func TestNormalizeRejectsInvalidPoliciesWithoutLeakingEndpoint(t *testing.T) {
 		{Mode: ModeInherit, URL: "http://secret:password@proxy.example.com"},
 		{Mode: ModeDirect, URL: "http://secret:password@proxy.example.com"},
 		{Mode: ModeCustom},
-		{Mode: ModeCustom, URL: "https://secret:password@proxy.example.com"},
+		{Mode: ModeCustom, URL: "https://secret:password@proxy.example.com/path"},
 		{Mode: ModeCustom, URL: "ftp://secret:password@proxy.example.com"},
 		{Mode: ModeCustom, URL: "http://:8080"},
 		{Mode: ModeCustom, URL: "http://proxy.example.com:"},

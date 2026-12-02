@@ -420,7 +420,7 @@ func (*codexProviderBridge) ClassifyError(
 	}
 	evidence := &execution.ErrorEvidence{
 		Kind: kind, StatusCode: status, Type: typeValue, Code: codeValue,
-		Summary: safeErrorSummary(err, credential.redactionValues()),
+		Summary: safeErrorSummary(ctx, err, status, credential.redactionValues()),
 	}
 	var retry interface{ RetryAfter() *time.Duration }
 	if errors.As(err, &retry) && retry != nil {

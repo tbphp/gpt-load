@@ -77,7 +77,7 @@ capability to GPT-Load callers. The existing `NewExecutor` remains HTTP-only.
 
 - Supply an already selected credential, optional HTTPS API proxy root (with the
   same native-path mapping as HTTP), and the proxy URL selected by the existing
-  proxy policy (HTTP or SOCKS5), or `direct`. There is no additional WS-specific
+  proxy policy (HTTP, HTTPS, or SOCKS5), or `direct`. There is no additional WS-specific
   proxy scheme restriction; dialing uses the pinned SDK's proxy implementation.
   There is no environment proxy lookup, credential selection, or token refresh.
   HTTP proxies can tunnel TLS/WSS upstreams with CONNECT. The existing business

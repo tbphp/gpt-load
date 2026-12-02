@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"gpt-load/internal/platform/config"
 	"gpt-load/internal/platform/i18n"
 	"gpt-load/internal/storage/models"
+	"gpt-load/internal/testutil/httpsproxytest"
 )
 
 func TestProxyRouteIDUsesCanonicalSafePlatformRange(t *testing.T) {
@@ -97,19 +99,19 @@ func TestManagedProxyRoutesDeduplicateAndPublishFallback(t *testing.T) {
 		}
 		return envelope.Data
 	}
-	data := call("POST", "/api/proxies", `{"name":"shared","url":"http://proxy.example:8080"}`, http.StatusOK)
+	data := call("POST", "/api/proxies", `{"name":"shared","url":"https://proxy.example"}`, http.StatusOK)
 	var proxy struct {
 		ID uint `json:"id"`
 	}
 	if err := json.Unmarshal(data, &proxy); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "/api/proxies", `{"name":"duplicate","url":"http://PROXY.EXAMPLE:8080/"}`, http.StatusConflict)
+	call("POST", "/api/proxies", `{"name":"duplicate","url":"https://PROXY.EXAMPLE:443/"}`, http.StatusConflict)
 	_, err := fixture.service.UpdateGroupSettings(t.Context(), groupID, GroupSettingsUpdateRequest{Proxy: optionalField[outboundproxy.Config]{Set: true, Value: outboundproxy.Config{Mode: outboundproxy.ModeCustom, ProxyID: proxy.ID}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fixture.manager.Current().Groups[groupID].Proxy.Config.URL != "http://proxy.example:8080" {
+	if fixture.manager.Current().Groups[groupID].Proxy.Config.URL != "https://proxy.example" {
 		t.Fatal("reference was not published")
 	}
 	for _, action := range []string{"disable", "enable", "delete"} {
@@ -164,6 +166,56 @@ func TestProxyProbeUsesDisabledProxyAndPreservesCancellation(t *testing.T) {
 	}
 	if persisted.LastTestAtMS == nil || *persisted.LastTestAtMS != *result.LastTestAtMS {
 		t.Fatal("cancel replaced completed test result")
+	}
+}
+
+func TestHTTPSProxyProbeUsesVerifiedCONNECT(t *testing.T) {
+	if !httpsproxytest.Isolated(t) {
+		return
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("proxy authentication reached the upstream")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	auth := url.UserPassword("proxy-user", "proxy-secret")
+	proxy := httpsproxytest.New(t, upstream.URL, auth)
+	endpoint, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint.User = auth
+	fixture := newServiceFixture(t)
+	probe := func(endpoint *url.URL, want int) {
+		t.Helper()
+		item, err := fixture.service.SaveProxy(t.Context(), 0, ProxySaveRequest{URL: endpoint.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := fixture.service.BatchProxies(t.Context(), ProxyBatchRequest{IDs: []uint{item.ID}, Action: "delete"}); err != nil {
+				t.Error(err)
+			}
+		}()
+		result, err := fixture.service.TestProxy(t.Context(), item.ID, upstream.URL)
+		if err != nil || result.LastTestStatusCode == nil || *result.LastTestStatusCode != want ||
+			(want == 0 && result.LastTestError != "connection_failed") || strings.Contains(result.DisplayURL, "proxy-secret") {
+			t.Fatalf("test proxy result = %+v, err = %v", result, err)
+		}
+	}
+	probe(endpoint, 0)
+	httpsproxytest.Trust(proxy.Server)
+	probe(endpoint, http.StatusNoContent)
+	mismatched := *endpoint
+	mismatched.Host = "localhost:" + endpoint.Port()
+	probe(&mismatched, 0)
+	wrongAuth := *endpoint
+	wrongAuth.User = url.UserPassword("proxy-user", "wrong-secret")
+	probe(&wrongAuth, 0)
+	if proxy.Connects.Load() != 1 {
+		t.Fatalf("successful CONNECTs = %d, want 1", proxy.Connects.Load())
 	}
 }
 
@@ -255,7 +307,7 @@ func TestLegacyProxyWritesUseManagedReferences(t *testing.T) {
 	fixture := newServiceFixture(t)
 	groupID := createGroupWithCredentials(t, fixture, "managed-proxy-legacy-credential")
 	_, err := fixture.service.UpdateSettings(t.Context(), SettingsUpdateRequest{Settings: map[string]json.RawMessage{
-		outboundproxy.SystemSettingKey: json.RawMessage(`{"mode":"custom","url":"http://proxy.example:8080"}`),
+		outboundproxy.SystemSettingKey: json.RawMessage(`{"mode":"custom","url":"https://proxy.example"}`),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +318,7 @@ func TestLegacyProxyWritesUseManagedReferences(t *testing.T) {
 	}
 	globalID := rows[0].ID
 	group, err := fixture.service.UpdateGroupSettings(t.Context(), groupID, GroupSettingsUpdateRequest{Proxy: optionalField[outboundproxy.Config]{
-		Set: true, Value: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "http://PROXY.EXAMPLE:08080/"},
+		Set: true, Value: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "https://PROXY.EXAMPLE:0443/"},
 	}})
 	if err != nil || group.Proxy.ProxyID != globalID {
 		t.Fatalf("group URL was not deduplicated: id=%d err=%v", group.Proxy.ProxyID, err)
@@ -276,12 +328,12 @@ func TestLegacyProxyWritesUseManagedReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	credential, err := fixture.service.UpdateGroupCredential(t.Context(), groupID, credentials.Items[0].CredentialID, CredentialUpdateRequest{Proxy: optionalField[outboundproxy.Config]{
-		Set: true, Value: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "http://proxy.example:8080"},
+		Set: true, Value: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "https://proxy.example"},
 	}})
 	if err != nil || credential.Proxy.ProxyID != globalID {
 		t.Fatalf("credential URL was not deduplicated: id=%d err=%v", credential.Proxy.ProxyID, err)
 	}
-	list, err := fixture.service.ListProxies(t.Context(), ProxyListQuery{})
+	list, err := fixture.service.ListProxies(t.Context(), ProxyListQuery{Scheme: "https"})
 	if err != nil || len(list.Items) != 1 || !list.Items[0].Global || list.Items[0].GroupCount != 1 || list.Items[0].CredentialCount != 1 {
 		t.Fatalf("direct reference counts: %+v err=%v", list.Items, err)
 	}
@@ -289,7 +341,7 @@ func TestLegacyProxyWritesUseManagedReferences(t *testing.T) {
 
 func TestProxyImportDistinguishesAuthenticationAndNames(t *testing.T) {
 	fixture := newServiceFixture(t)
-	result, err := fixture.service.ImportProxies(t.Context(), "http://user:first@proxy.example:8080\nhttp://user:first@PROXY.EXAMPLE:08080/\nhttp://user:second@proxy.example:8080\nhttps://unsupported.example\n")
+	result, err := fixture.service.ImportProxies(t.Context(), "https://user:first@proxy.example\nhttps://user:first@PROXY.EXAMPLE:0443/\nhttps://user:second@proxy.example\nftp://unsupported.example\n")
 	if err != nil || result.Imported != 2 || result.Duplicates != 1 || len(result.InvalidLines) != 1 || result.InvalidLines[0] != 4 {
 		t.Fatalf("import result: %+v, %v", result, err)
 	}

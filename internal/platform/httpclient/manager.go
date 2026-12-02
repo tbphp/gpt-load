@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -108,8 +109,19 @@ func newHTTPClient(config *Config) *http.Client {
 	} else if config.ProxyURL != "" {
 		proxyURL, err := url.Parse(config.ProxyURL)
 		if err != nil {
-			logrus.Warnf("Invalid proxy URL '%s' provided, falling back to environment settings: %v", config.ProxyURL, err)
+			logrus.Warn("Invalid proxy URL provided, falling back to environment settings")
 			transport.Proxy = http.ProxyFromEnvironment
+		} else if proxyURL.Scheme == "https" {
+			dialProxy := outboundproxy.HTTPSDialContext(proxyURL)
+			transport.DialContext = dialProxy
+			if timeout := config.ConnectTimeout; timeout != 0 {
+				// Opening the proxy tunnel includes TCP, TLS, and CONNECT.
+				transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+					ctx, cancel := context.WithTimeout(ctx, timeout)
+					defer cancel()
+					return dialProxy(ctx, network, address)
+				}
+			}
 		} else {
 			transport.Proxy = http.ProxyURL(proxyURL)
 		}

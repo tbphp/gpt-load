@@ -4,13 +4,59 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	cpaembedded "github.com/router-for-me/CLIProxyAPI/v8/gptload-embedded/embedded"
+
+	"gpt-load/internal/testutil/httpsproxytest"
 )
+
+func TestCodexHTTPUsesHTTPSProxy(t *testing.T) {
+	if !httpsproxytest.Isolated(t) {
+		return
+	}
+	const completed = `{"type":"response.completed","response":{"id":"resp_proxy","model":"gpt-5.2","output":[]}}`
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("proxy authentication reached the upstream")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: "+completed+"\n\n")
+	}))
+	defer upstream.Close()
+	proxy := httpsproxytest.New(t, upstream.URL, nil)
+	httpsproxytest.Trust(proxy.Server, upstream)
+	credential := Credential{Type: "codex", AccessToken: "fixture-access", RefreshToken: "fixture-refresh", AccountID: "fixture-account"}
+	request := ExecuteRequest{
+		Model: "gpt-5.2", Format: "openai-response", Payload: []byte(`{"model":"gpt-5.2","input":"hello"}`),
+		BaseURL: upstream.URL, ProxyURL: proxy.URL,
+	}
+	executor := NewExecutor()
+	result, err := executor.Execute(t.Context(), "fixture", credential, request)
+	if err != nil || !strings.Contains(string(result.Payload), "resp_proxy") {
+		t.Fatalf("Codex result = %s, err = %v", result.Payload, err)
+	}
+	stream, err := executor.ExecuteStream(t.Context(), "fixture", credential, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var streamed strings.Builder
+	for chunk := range stream.Chunks {
+		if chunk.Err != nil {
+			t.Fatal(chunk.Err)
+		}
+		streamed.Write(chunk.Payload)
+	}
+	if !strings.Contains(streamed.String(), "resp_proxy") || proxy.Connects.Load() == 0 {
+		t.Fatalf("Codex stream = %q, CONNECTs = %d", &streamed, proxy.Connects.Load())
+	}
+}
 
 type fakeQuotaBridge struct {
 	unary  cpaembedded.ExecuteResponse

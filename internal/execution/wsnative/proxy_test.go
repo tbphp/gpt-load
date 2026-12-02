@@ -17,14 +17,28 @@ import (
 	"github.com/gorilla/websocket"
 
 	"gpt-load/internal/outboundproxy"
+	"gpt-load/internal/testutil/httpsproxytest"
 )
 
-func TestWebsocketProxyModes(t *testing.T) {
-	if endpoint := os.Getenv("GPT_LOAD_WS_PROXY_FIXTURE"); endpoint != "" {
-		runProxyTurn(t, endpoint, outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeEnvironment}, Source: outboundproxy.SourceDefault})
+func TestNativeWebsocketUsesHTTPSProxy(t *testing.T) {
+	if !httpsproxytest.Isolated(t) {
 		return
 	}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewTLSServer(proxyWebsocketUpstream())
+	defer upstream.Close()
+	proxy := httpsproxytest.New(t, upstream.URL, nil)
+	httpsproxytest.Trust(proxy.Server, upstream)
+	runProxyTurn(t, "wss"+strings.TrimPrefix(upstream.URL, "https")+"/responses", outboundproxy.Effective{
+		Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: proxy.URL},
+		Source: outboundproxy.SourceGroup,
+	})
+	if proxy.Connects.Load() != 1 {
+		t.Fatalf("HTTPS proxy CONNECTs = %d, want 1", proxy.Connects.Load())
+	}
+}
+
+func proxyWebsocketUpstream() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -35,7 +49,15 @@ func TestWebsocketProxyModes(t *testing.T) {
 		}
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"id":"resp_proxy","object":"response","status":"completed"}}`))
 		_, _, _ = conn.ReadMessage()
-	}))
+	}
+}
+
+func TestWebsocketProxyModes(t *testing.T) {
+	if endpoint := os.Getenv("GPT_LOAD_WS_PROXY_FIXTURE"); endpoint != "" {
+		runProxyTurn(t, endpoint, outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeEnvironment}, Source: outboundproxy.SourceDefault})
+		return
+	}
+	upstream := httptest.NewServer(proxyWebsocketUpstream())
 	defer upstream.Close()
 	u, _ := url.Parse(upstream.URL)
 	var tunnels atomic.Int32

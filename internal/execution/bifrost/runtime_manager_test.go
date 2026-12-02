@@ -3,12 +3,14 @@ package bifrost
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,9 +24,10 @@ import (
 	"gpt-load/internal/outboundproxy"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/provideradapter"
+	"gpt-load/internal/testutil/httpsproxytest"
 )
 
-func TestEffectiveProviderConfigMapsHTTPAndSOCKSAttemptProxy(t *testing.T) {
+func TestEffectiveProviderConfigMapsCustomAttemptProxy(t *testing.T) {
 	t.Parallel()
 
 	registry := channel.NewRegistry()
@@ -45,6 +48,10 @@ func TestEffectiveProviderConfigMapsHTTPAndSOCKSAttemptProxy(t *testing.T) {
 		{
 			name: "http default port", endpoint: "http://user:password@proxy.example.com",
 			wantType: schemas.HTTPProxy, wantURL: "http://proxy.example.com:80",
+		},
+		{
+			name: "https default port", endpoint: "https://user:password@proxy.example.com",
+			wantType: schemas.HTTPProxy, wantURL: "https://proxy.example.com",
 		},
 		{
 			name: "socks5", endpoint: "socks5://user:password@proxy.example.com:1080",
@@ -161,6 +168,77 @@ func TestRuntimeAcceptsAttemptMatchingProxyConfig(t *testing.T) {
 	}
 	if _, failure := runtime.prepare(spec, false); failure != nil {
 		t.Fatalf("proxy attempt preflight failure = %#v", failure)
+	}
+}
+
+func TestRuntimeHTTPSProxyTunnelsUnaryAndSSE(t *testing.T) {
+	if !httpsproxytest.Isolated(t) {
+		return
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("proxy authentication reached the upstream")
+		}
+		var input struct{ Stream bool }
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if input.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"id\":\"chatcmpl\",\"object\":\"chat.completion.chunk\",\"model\":\"served\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"via proxy\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
+		writeSuccess(w, "via proxy")
+	}))
+	defer upstream.Close()
+	proxy := httpsproxytest.New(t, upstream.URL, nil)
+	httpsproxytest.Trust(proxy.Server)
+	runtime := newTestRuntime(t)
+	spec := compatibleSpec(upstream.URL)
+	spec.Proxy = outboundproxy.Effective{
+		Config: outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: proxy.URL},
+		Source: outboundproxy.SourceGroup,
+	}
+	result := runtime.Execute(t.Context(), spec)
+	if result.Error != nil || !bytes.Contains(result.Body, []byte("via proxy")) {
+		t.Fatalf("unary result = %+v", result)
+	}
+	var stream bytes.Buffer
+	terminal := runtime.ExecuteStream(t.Context(), spec, func(event execution.StreamEvent) error {
+		stream.Write(event.Data)
+		return nil
+	})
+	if terminal.Error != nil || !strings.Contains(stream.String(), "via proxy") || proxy.Connects.Load() == 0 {
+		t.Fatalf("stream result = %+v, events = %q, CONNECTs = %d", terminal, &stream, proxy.Connects.Load())
+	}
+
+	const user, password = "fixture-proxy-user", "fixture-proxy-password"
+	var rejections atomic.Int32
+	rejecting := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		rejections.Add(1)
+		_, _ = fmt.Fprintf(rw, "HTTP/1.1 407 %s %s %s\r\nContent-Length: 0\r\n\r\n", user, password, r.Header.Get("Proxy-Authorization"))
+		_ = rw.Flush()
+	}))
+	defer rejecting.Close()
+	endpoint, err := url.Parse(rejecting.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint.User = url.UserPassword(user, password)
+	spec.Proxy.Config.URL = endpoint.String()
+	result = runtime.Execute(t.Context(), spec)
+	encoded := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
+	if result.Error == nil || rejections.Load() == 0 || strings.Contains(result.Error.Summary, user) ||
+		strings.Contains(result.Error.Summary, password) || strings.Contains(result.Error.Summary, encoded) {
+		t.Fatalf("rejected proxy exposed credentials or did not fail: %+v", result.Error)
 	}
 }
 

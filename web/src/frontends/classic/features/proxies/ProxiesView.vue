@@ -223,6 +223,7 @@ const states = computed(() =>
 const schemes = computed(() => [
   { value: '', label: t('proxies.protocol') },
   { value: 'http', label: 'HTTP' },
+  { value: 'https', label: 'HTTPS' },
   { value: 'socks5', label: 'SOCKS5' },
 ])
 const usages = computed(() =>

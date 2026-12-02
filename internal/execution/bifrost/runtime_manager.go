@@ -218,6 +218,8 @@ func applyAttemptProxy(
 			if endpoint.Port() == "" {
 				endpoint.Host = net.JoinHostPort(endpoint.Hostname(), "80")
 			}
+		case "https":
+			proxy.Type = schemas.HTTPProxy
 		case "socks5":
 			proxy.Type = schemas.Socks5Proxy
 		default:
