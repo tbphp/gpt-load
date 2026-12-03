@@ -19,15 +19,17 @@ func TestAntigravityReplayStaysWithinPrivateContinuityScope(t *testing.T) {
 	// 只满足 SDK 的签名格式校验，不包含真实上游数据。
 	const signature = "EjQKMgEMOdbHO0Gd+c9Mxk4ELwPGbpCEcp2mFfYYLix2UVtBH3fL8GECc4+JITVnHF4qZDsA"
 	const first = `{"model":"gemini-3-flash","messages":[{"role":"user","content":"What time is it?"}],"tools":[{"type":"function","function":{"name":"get_time","parameters":{"type":"object","properties":{"tz":{"type":"string"}}}}}]}`
-	// 第二轮的会话范围、凭据和 access token；只刷新 token 时签名仍须补回。
+	const email = "fixture@example.invalid"
+	// 第二轮的会话范围、凭据、access token 与邮箱；同一账号刷新 token 或邮箱时签名仍须补回。
 	followups := []struct {
-		name, scope, credentialID, accessToken string
-		keepSignature                          bool
+		name, scope, credentialID, accessToken, email string
+		keepSignature                                 bool
 	}{
-		{"same_scope", "trusted-tenant-A/credential/model", "credential", "synthetic-access", true},
-		{"different_scope", "trusted-tenant-B/credential/model", "credential", "synthetic-access", false},
-		{"refreshed_token", "trusted-tenant-A/credential/model", "credential", "synthetic-access-refreshed", true},
-		{"different_credential", "trusted-tenant-A/credential/model", "credential-two", "synthetic-access-two", false},
+		{"same_scope", "trusted-tenant-A/credential/model", "credential", "synthetic-access", email, true},
+		{"different_scope", "trusted-tenant-B/credential/model", "credential", "synthetic-access", email, false},
+		{"refreshed_token", "trusted-tenant-A/credential/model", "credential", "synthetic-access-refreshed", email, true},
+		{"refreshed_email", "trusted-tenant-A/credential/model", "credential", "synthetic-access-refreshed", "renamed@example.invalid", true},
+		{"different_credential", "trusted-tenant-A/credential/model", "credential-two", "synthetic-access-two", email, false},
 	}
 	for _, stream := range []bool{false, true} {
 		for _, followupCase := range followups {
@@ -61,10 +63,10 @@ func TestAntigravityReplayStaysWithinPrivateContinuityScope(t *testing.T) {
 				}))
 				defer server.Close()
 				executor := newAntigravityHTTPExecutor(server.URL)
-				execute := func(payload []byte, scope, credentialID, accessToken string) string {
+				execute := func(payload []byte, scope, credentialID, accessToken, email string) string {
 					credential := AntigravityCredential{
 						Type: ProviderAntigravity, AccessToken: accessToken, RefreshToken: "synthetic-refresh",
-						AccountID: "account", Email: "fixture@example.invalid", ProjectID: "project",
+						AccountID: "account", Email: email, ProjectID: "project",
 						Expire: time.Now().Add(time.Hour).Format(time.RFC3339),
 					}
 					request := ExecuteRequest{
@@ -96,7 +98,7 @@ func TestAntigravityReplayStaysWithinPrivateContinuityScope(t *testing.T) {
 					}
 					return callID
 				}
-				callID := execute([]byte(first), "trusted-tenant-A/credential/model", "credential", "synthetic-access")
+				callID := execute([]byte(first), "trusted-tenant-A/credential/model", "credential", "synthetic-access", email)
 				<-requests
 				if callID == "" {
 					t.Fatal("first response did not return a tool call")
@@ -107,7 +109,7 @@ func TestAntigravityReplayStaysWithinPrivateContinuityScope(t *testing.T) {
 				}
 				// 客户端只回传工具调用和结果，签名必须由正确的私有缓存补回。
 				followup := fmt.Appendf(nil, `{"model":"gemini-3-flash","messages":[{"role":"user","content":"What time is it?"},{"role":"assistant","tool_calls":[{"id":%s,"type":"function","function":{"name":"get_time","arguments":"{\"tz\":\"UTC\"}"}}]},{"role":"tool","tool_call_id":%s,"content":"12:00 UTC"}],"tools":[{"type":"function","function":{"name":"get_time","parameters":{"type":"object","properties":{"tz":{"type":"string"}}}}}]}`, encodedID, encodedID)
-				execute(followup, followupCase.scope, followupCase.credentialID, followupCase.accessToken)
+				execute(followup, followupCase.scope, followupCase.credentialID, followupCase.accessToken, followupCase.email)
 				var got string
 				var found bool
 				for _, content := range gjson.GetBytes(<-requests, "request.contents").Array() {

@@ -940,6 +940,62 @@ func TestAntigravityExecutionOnlyBridgeBlocksSDKSameAuthRetries(t *testing.T) {
 	}
 }
 
+func TestAntigravityExecutionOnlyBridgeAdvancesContinuationWithoutLegRetries(t *testing.T) {
+	credential := AntigravityCredential{
+		Type: ProviderAntigravity, AccessToken: "access-secret", RefreshToken: "refresh-secret",
+		AccountID: "google-account-one", Email: "owner@example.com", ProjectID: "project-one",
+		Expire: "2030-01-01T00:00:00Z",
+	}
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			var firstLegCalls, secondLegCalls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				if strings.Contains(string(body), `"continuationToken":"leg-two"`) {
+					// 下一段续写可以发起，但失败后不能由 SDK 重发同一续写令牌。
+					secondLegCalls.Add(1)
+					writer.Header().Set("Content-Type", "application/json")
+					writer.WriteHeader(http.StatusGatewayTimeout)
+					_, _ = io.WriteString(writer, `{"error":{"code":504,"message":"TPU device returned error","status":"DEADLINE_EXCEEDED"}}`)
+					return
+				}
+				firstLegCalls.Add(1)
+				leg := `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"part one"}]},"finishReason":"CONTINUATION","continuationToken":"leg-two"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":2,"totalTokenCount":4}}}`
+				if stream {
+					writer.Header().Set("Content-Type", "text/event-stream")
+					leg = "data: " + leg + "\n\n"
+				} else {
+					writer.Header().Set("Content-Type", "application/json")
+				}
+				_, _ = io.WriteString(writer, leg)
+			}))
+			defer server.Close()
+			executor := newAntigravityHTTPExecutor(server.URL)
+			// Gemini 原生格式会把续写令牌透传给客户端；OpenAI Chat 由 CPA 发起下一段。
+			request := ExecuteRequest{
+				Model: "gemini-live", Format: "openai",
+				Payload:         []byte(`{"model":"gemini-live","messages":[{"role":"user","content":"hello"}]}`),
+				OriginalRequest: []byte(`{"model":"gemini-live","messages":[{"role":"user","content":"hello"}]}`),
+			}
+			if stream {
+				response, err := executor.ExecuteStreamCanonical(t.Context(), "credential-one", credential, request)
+				if err == nil {
+					for range response.Chunks {
+					}
+				}
+			} else {
+				_, _ = executor.ExecuteCanonical(t.Context(), "credential-one", credential, request)
+			}
+			if firstLegCalls.Load() != 1 || secondLegCalls.Load() != 1 {
+				t.Fatalf("first/second leg dispatches = %d/%d, want 1/1", firstLegCalls.Load(), secondLegCalls.Load())
+			}
+		})
+	}
+}
+
 func TestAntigravityForbiddenIsNotMarkedRequestScoped(t *testing.T) {
 	err := normalizeAntigravityExecutionError(antigravityStatusTestError{
 		status: http.StatusForbidden,

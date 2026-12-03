@@ -128,7 +128,9 @@ func (executor *antigravityHTTPExecutor) executionBaseURL(apiRoot string) (strin
 }
 
 // antigravityNoSameAuthRetryRules 让 CPA 对会自行同凭据重发的失败立即返回。
-// CPA 8.1.9 起对这些失败最多再发 3 次，RequestRetry 管不到；重试与重放安全由 GPT-Load 按尝试负责。
+// CPA 8.1.9 起对首段与续写分段的这些失败最多再发 3 次，RequestRetry 管不到；重试与重放安全由
+// GPT-Load 按尝试负责，成功后的下一段续写不受影响。状态集对齐 8.1.11 的
+// shouldAntigravitySameAuthMicroRetry 与 shouldAntigravityContinuationLegRetry，升级 CPA 时需复核。
 // 400 只匹配不完整封包，不影响续写分段的预算耗尽处理。
 var antigravityNoSameAuthRetryRules = []internalconfig.RequestScopedErrorRule{
 	{Status: http.StatusBadRequest, MatchRegexr: []string{`(?i)incomplete envelope: unexpected eof`}, Action: cliproxyauth.RequestScopedActionStop},
@@ -136,6 +138,7 @@ var antigravityNoSameAuthRetryRules = []internalconfig.RequestScopedErrorRule{
 	{Status: http.StatusInternalServerError, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
 	{Status: http.StatusBadGateway, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
 	{Status: http.StatusServiceUnavailable, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
+	{Status: http.StatusGatewayTimeout, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
 }
 
 // NewAntigravityAuth creates a transient CPA auth object. credentialID is
@@ -155,10 +158,10 @@ func NewAntigravityAuth(credentialID string, credential AntigravityCredential, b
 		"user_agent": antigravityUserAgent,
 	}
 	// 没有 refresh token 时，CPA 按 access token 派生签名与会话归属，刷新后会清洗历史签名。
-	// 用凭据与账号派生 CPA 为外部宿主预留的稳定注册标识，跨刷新保持、跨凭据隔离。
+	// 用凭据 ID 与刷新时校验的 Google AccountID 派生 CPA 为外部宿主预留的稳定注册标识，
+	// 跨 token 和邮箱刷新保持、跨凭据隔离；邮箱会随 UserInfo 变化，不参与派生。
 	if credentialID = strings.TrimSpace(credentialID); credentialID != "" {
-		sum := sha256.Sum256([]byte("gpt-load-antigravity\x00" + credentialID + "\x00" +
-			strings.TrimSpace(credential.AccountID) + "\x00" + strings.TrimSpace(credential.Email)))
+		sum := sha256.Sum256([]byte("gpt-load-antigravity\x00" + credentialID + "\x00" + strings.TrimSpace(credential.AccountID)))
 		attributes[cliproxyauth.AntigravityModelEnumHomeScopeAttribute] = hex.EncodeToString(sum[:])
 	}
 	return &cliproxyauth.Auth{
