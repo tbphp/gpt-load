@@ -2722,7 +2722,7 @@ func TestDockerfileRuntimePinsPatchedAlpinePackages(t *testing.T) {
 	runtimeStage := content[runtimeStart : runtimeStart+1+runtimeEnd]
 
 	// 基础镜像尚未包含的安全修复版本在此显式固定，避免发布前漏洞扫描阻断。
-	upgrade := "apk add --no-cache libcrypto3=3.5.9-r0 libssl3=3.5.9-r0 zlib=1.4-r0"
+	upgrade := "apk add --no-cache busybox=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0"
 	upgradeIndex := strings.Index(runtimeStage, upgrade)
 	if upgradeIndex < 0 {
 		t.Fatalf("Dockerfile runtime stage does not pin patched Alpine packages via %q", upgrade)
