@@ -424,6 +424,48 @@ func TestJudgeExecutionRetriesSafeBootstrapCapacityRejectionsWithoutEffects(t *t
 	}
 }
 
+func TestJudgeExecutionStatusRejectionKeepsHealthEffects(t *testing.T) {
+	now := time.Date(2026, time.December, 3, 8, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		name       string
+		status     int
+		hint       execution.FailureHint
+		code       string
+		retryAfter time.Duration
+		wantEffect Effect
+		wantRule   RuleID
+	}{
+		{
+			name: "rate limit", status: http.StatusTooManyRequests, hint: execution.FailureHintRateLimited,
+			code: "rate_limit_exceeded", retryAfter: 2 * time.Minute,
+			wantEffect: EffectCooldownModel, wantRule: "rate_limit.retry_after",
+		},
+		{
+			name: "server overload", status: http.StatusServiceUnavailable, hint: execution.FailureHintHostError,
+			code:       "server_is_overloaded",
+			wantEffect: EffectSkipGroup, wantRule: "upstream.host_error.rejected_before_processing",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			decision := JudgeExecution(ExecutionAttempt{
+				DispatchState: execution.DispatchMaybeSent,
+				StatusCode:    test.status,
+				Now:           now,
+				Evidence: &execution.ErrorEvidence{
+					Kind: execution.ErrorKindHTTP, Hint: test.hint, OriginHint: execution.ErrorOriginUpstream,
+					StatusCode: test.status, Code: test.code, Summary: "rejected before generation",
+					RetryAfter: test.retryAfter, ReplaySafety: execution.ReplaySafetyRejectedBeforeProcessing,
+					StatusRejection: true,
+				},
+			}, DecisionContext{Method: http.MethodPost, Operation: execution.OperationImagesGenerate})
+			if decision.Retry != RetryNextCandidate || decision.Effect != test.wantEffect || decision.RuleID != test.wantRule ||
+				test.retryAfter > 0 && !decision.CooldownUntil.Equal(now.Add(test.retryAfter)) {
+				t.Fatalf("JudgeExecution() = %#v", decision)
+			}
+		})
+	}
+}
+
 func TestJudgeExecutionDoesNotBroadenBootstrapCapacityRetry(t *testing.T) {
 	tests := []struct {
 		name       string

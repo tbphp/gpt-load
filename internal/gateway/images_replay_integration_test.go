@@ -15,7 +15,9 @@ import (
 
 	"gpt-load/internal/channel"
 	"gpt-load/internal/dialect"
+	"gpt-load/internal/platform/config"
 	"gpt-load/internal/protocol"
+	"gpt-load/internal/state"
 )
 
 // 生图请求只在上游以 429/503 明确拒绝时换分组重试；其余 5xx 无法确认上游是否已开始生成，保持不重放。
@@ -62,10 +64,7 @@ func TestGatewayImagesRetryOnlyExplicitUpstreamRejection(t *testing.T) {
 					_, _ = io.WriteString(writer, `{"data":[{"b64_json":"aW1hZ2U="}]}`)
 				}))
 				defer upstream.Close()
-				params, err := json.Marshal(map[string]string{"base_url": upstream.URL + "/v1"})
-				if err != nil {
-					t.Fatal(err)
-				}
+				params := imagesUpstreamParams(t, upstream.URL)
 				engine, _ := newDialectGatewayEngineWithSystemSettings(t, protocol.OpenAIImages, "public-image",
 					dialect.NewSet(dialect.NewOpenAIImages()), newTestExecutionForwarder(t), nil,
 					dialectGatewayGroup{id: 1, name: "primary", channelID: channel.OpenAI, params: params, apiKeys: []string{"primary-key"}},
@@ -90,6 +89,77 @@ func TestGatewayImagesRetryOnlyExplicitUpstreamRejection(t *testing.T) {
 			})
 		}
 	}
+}
+
+// 上游 HTTP 状态本身证明的拒绝在换候选时保留原有健康动作：429 冷却，503 跳过当前分组。
+// 错误码与首个流事件报告的临时容量错误相同，也不能按临时容量处理。
+func TestGatewayImagesStatusRejectionKeepsHealthEffects(t *testing.T) {
+	t.Run("rate limit cools down", func(t *testing.T) {
+		var calls atomic.Int32
+		upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			_, _ = io.Copy(io.Discard, request.Body)
+			calls.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			writer.Header().Set("Retry-After", "120")
+			writer.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(writer, `{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"rate limited"}}`)
+		}))
+		defer upstream.Close()
+		engine, _ := newDialectGatewayEngineWithSystemSettings(t, protocol.OpenAIImages, "public-image",
+			dialect.NewSet(dialect.NewOpenAIImages()), newTestExecutionForwarder(t), nil,
+			dialectGatewayGroup{id: 1, name: "primary", channelID: channel.OpenAI, params: imagesUpstreamParams(t, upstream.URL), apiKeys: []string{"primary-key"}},
+		)
+		for range 2 {
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, imagesJSONRequest(`{"model":"public-image","prompt":"draw"}`))
+			if response.Code != http.StatusTooManyRequests {
+				t.Fatalf("response = %d %s", response.Code, response.Body.String())
+			}
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("rate-limited image model was called %d times", calls.Load())
+		}
+	})
+	t.Run("overload skips group", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			_, _ = io.Copy(io.Discard, request.Body)
+			primaryCalls.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(writer, `{"error":{"type":"service_unavailable_error","code":"server_is_overloaded","message":"overloaded"}}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			_, _ = io.Copy(io.Discard, request.Body)
+			backupCalls.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(writer, `{"data":[{"b64_json":"aW1hZ2U="}]}`)
+		}))
+		defer backup.Close()
+		// 同优先级内按凭据顺序轮转：不跳组时第二次尝试会落到主组的第二把密钥。
+		engine, _ := newDialectGatewayEngineWithSystemSettings(t, protocol.OpenAIImages, "public-image",
+			dialect.NewSet(dialect.NewOpenAIImages()), newTestExecutionForwarder(t),
+			config.Settings{state.SettingRetryCount: 1},
+			dialectGatewayGroup{id: 1, name: "primary", channelID: channel.OpenAI, params: imagesUpstreamParams(t, primary.URL), apiKeys: []string{"primary-one", "primary-two"}},
+			dialectGatewayGroup{id: 2, name: "backup", channelID: channel.OpenAI, params: imagesUpstreamParams(t, backup.URL), apiKeys: []string{"backup-key"}},
+		)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, imagesJSONRequest(`{"model":"public-image","prompt":"draw"}`))
+		if response.Code != http.StatusOK || primaryCalls.Load() != 1 || backupCalls.Load() != 1 {
+			t.Fatalf("response = %d %s, primary calls = %d, backup calls = %d",
+				response.Code, response.Body.String(), primaryCalls.Load(), backupCalls.Load())
+		}
+	})
+}
+
+func imagesUpstreamParams(t *testing.T, upstreamURL string) json.RawMessage {
+	t.Helper()
+	params, err := json.Marshal(map[string]string{"base_url": upstreamURL + "/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return params
 }
 
 func imagesJSONRequest(body string) *http.Request {

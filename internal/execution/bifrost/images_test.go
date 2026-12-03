@@ -460,7 +460,9 @@ func TestOpenAIImagesUpstreamRejectionStatusIsReplaySafe(t *testing.T) {
 					result := runtime.Execute(context.Background(), spec)
 					status, evidence = result.StatusCode, result.Error
 				}
-				if status != test.status || evidence == nil || evidence.ReplaySafety != test.want {
+				wantStatusRejection := test.want == execution.ReplaySafetyRejectedBeforeProcessing
+				if status != test.status || evidence == nil || evidence.ReplaySafety != test.want ||
+					evidence.StatusRejection != wantStatusRejection {
 					t.Fatalf("status = %d, evidence = %+v, want replay safety %q", status, evidence, test.want)
 				}
 			})
@@ -491,8 +493,10 @@ func TestNormalizeImagesResultsMarkOnlyUpstreamRejectionStatus(t *testing.T) {
 			normalizeImagesAttemptResult(spec, &unary)
 			stream := execution.StreamResult{ResponseStarted: true, StatusCode: test.status, Error: &streamEvidence}
 			normalizeImagesStreamResult(spec, &stream)
-			if unary.Error.ReplaySafety != test.want || stream.Error.ReplaySafety != test.want {
-				t.Fatalf("replay safety = %q / %q, want %q", unary.Error.ReplaySafety, stream.Error.ReplaySafety, test.want)
+			wantStatusRejection := test.want == execution.ReplaySafetyRejectedBeforeProcessing
+			if unary.Error.ReplaySafety != test.want || stream.Error.ReplaySafety != test.want ||
+				unary.Error.StatusRejection != wantStatusRejection || stream.Error.StatusRejection != wantStatusRejection {
+				t.Fatalf("evidence = %+v / %+v, want replay safety %q", unary.Error, stream.Error, test.want)
 			}
 		})
 	}

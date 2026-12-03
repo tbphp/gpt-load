@@ -519,7 +519,9 @@ func retryableUpstreamResponse(attempt ExecutionAttempt) bool {
 
 func transientCapacityDecision(attempt ExecutionAttempt) (Decision, bool) {
 	evidence := attempt.Evidence
+	// 临时容量只处理首个流事件报告的错误；由上游 HTTP 状态本身证明的拒绝照常冷却或跳组。
 	if attempt.DispatchState != execution.DispatchMaybeSent || evidence == nil || evidence.ReplaySafety != execution.ReplaySafetyRejectedBeforeProcessing ||
+		evidence.StatusRejection ||
 		originForEvidence(evidence) != execution.ErrorOriginUpstream ||
 		(evidence.Kind != execution.ErrorKindHTTP && evidence.Kind != execution.ErrorKindProvider) {
 		return Decision{}, false
