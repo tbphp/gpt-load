@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -416,6 +417,89 @@ func TestOpenAIImagesFailuresAreNotSentOrExplicitlyReplayUnknown(t *testing.T) {
 			t.Fatalf("result = %+v", result)
 		}
 	})
+}
+
+// 上游以 429/503 拒绝生图请求时可证明尚未开始生成；其余 5xx 可能是生成途中失败或前置代理超时。
+func TestOpenAIImagesUpstreamRejectionStatusIsReplaySafe(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		status int
+		want   execution.ReplaySafety
+	}{
+		{status: http.StatusTooManyRequests, want: execution.ReplaySafetyRejectedBeforeProcessing},
+		{status: http.StatusServiceUnavailable, want: execution.ReplaySafetyRejectedBeforeProcessing},
+		{status: http.StatusInternalServerError, want: execution.ReplaySafetyUnknown},
+		{status: http.StatusBadGateway, want: execution.ReplaySafetyUnknown},
+		{status: http.StatusGatewayTimeout, want: execution.ReplaySafetyUnknown},
+	} {
+		for _, stream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d/stream=%t", test.status, stream), func(t *testing.T) {
+				t.Parallel()
+				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+					writer.Header().Set("Content-Type", "application/json")
+					writer.WriteHeader(test.status)
+					_, _ = io.WriteString(writer, `{"error":{"type":"server_error","message":"upstream unavailable"}}`)
+				}))
+				defer server.Close()
+				runtime := newProtocolTestRuntime(t, testRuntimeOptions{allowPrivateNetwork: true})
+				spec := openAIImagesSpec(
+					channel.OpenAICompatible,
+					server.URL+"/v1",
+					execution.OperationImagesGenerate,
+					"/v1/images/generations",
+					"application/json",
+					[]byte(`{"model":"public-image","prompt":"draw"}`),
+				)
+				var status int
+				var evidence *execution.ErrorEvidence
+				if stream {
+					result := runtime.ExecuteStream(context.Background(), spec, func(execution.StreamEvent) error { return nil })
+					status, evidence = result.StatusCode, result.Error
+				} else {
+					result := runtime.Execute(context.Background(), spec)
+					status, evidence = result.StatusCode, result.Error
+				}
+				wantStatusRejection := test.want == execution.ReplaySafetyRejectedBeforeProcessing
+				if status != test.status || evidence == nil || evidence.ReplaySafety != test.want ||
+					evidence.StatusRejection != wantStatusRejection {
+					t.Fatalf("status = %d, evidence = %+v, want replay safety %q", status, evidence, test.want)
+				}
+			})
+		}
+	}
+}
+
+func TestNormalizeImagesResultsMarkOnlyUpstreamRejectionStatus(t *testing.T) {
+	spec := execution.AttemptSpec{ClientProtocol: protocol.OpenAIImages}
+	for _, test := range []struct {
+		name     string
+		status   int
+		evidence execution.ErrorEvidence
+		want     execution.ReplaySafety
+	}{
+		{name: "rate limited", status: http.StatusTooManyRequests, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, StatusCode: http.StatusTooManyRequests}, want: execution.ReplaySafetyRejectedBeforeProcessing},
+		{name: "service unavailable", status: http.StatusServiceUnavailable, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, StatusCode: http.StatusServiceUnavailable}, want: execution.ReplaySafetyRejectedBeforeProcessing},
+		{name: "explicit upstream origin", status: http.StatusServiceUnavailable, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, OriginHint: execution.ErrorOriginUpstream, StatusCode: http.StatusServiceUnavailable}, want: execution.ReplaySafetyRejectedBeforeProcessing},
+		{name: "gateway timeout", status: http.StatusGatewayTimeout, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, StatusCode: http.StatusGatewayTimeout}, want: execution.ReplaySafetyUnknown},
+		{name: "error inside started stream", status: http.StatusOK, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP}, want: execution.ReplaySafetyUnknown},
+		{name: "internal result", status: http.StatusServiceUnavailable, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindInternal, StatusCode: http.StatusServiceUnavailable}, want: execution.ReplaySafetyUnknown},
+		{name: "client origin", status: http.StatusTooManyRequests, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, OriginHint: execution.ErrorOriginClient, StatusCode: http.StatusTooManyRequests}, want: execution.ReplaySafetyUnknown},
+		{name: "explicit unknown is kept", status: http.StatusServiceUnavailable, evidence: execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, StatusCode: http.StatusServiceUnavailable, ReplaySafety: execution.ReplaySafetyUnknown}, want: execution.ReplaySafetyUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			unaryEvidence, streamEvidence := test.evidence, test.evidence
+			unary := execution.AttemptResult{ResponseStarted: true, StatusCode: test.status, Error: &unaryEvidence}
+			normalizeImagesAttemptResult(spec, &unary)
+			stream := execution.StreamResult{ResponseStarted: true, StatusCode: test.status, Error: &streamEvidence}
+			normalizeImagesStreamResult(spec, &stream)
+			wantStatusRejection := test.want == execution.ReplaySafetyRejectedBeforeProcessing
+			if unary.Error.ReplaySafety != test.want || stream.Error.ReplaySafety != test.want ||
+				unary.Error.StatusRejection != wantStatusRejection || stream.Error.StatusRejection != wantStatusRejection {
+				t.Fatalf("evidence = %+v / %+v, want replay safety %q", unary.Error, stream.Error, test.want)
+			}
+		})
+	}
 }
 
 func TestOpenAIImagesRequestShapeAndCapabilityAreExact(t *testing.T) {

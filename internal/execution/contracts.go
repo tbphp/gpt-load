@@ -470,6 +470,10 @@ type ErrorEvidence struct {
 	RetryAfter   time.Duration `json:"retry_after,omitempty"`
 	ReplaySafety ReplaySafety  `json:"replay_safety,omitempty"`
 	Header       http.Header   `json:"-"`
+
+	// StatusRejection 表示处理前拒绝由上游 HTTP 响应状态本身证明，而不是首个流事件报告的错误；
+	// 判定照常执行限流冷却与跳组，不按临时容量处理。
+	StatusRejection bool `json:"status_rejection,omitempty"`
 }
 
 // Clone returns an independent error evidence value.

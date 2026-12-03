@@ -156,9 +156,10 @@ func TestGeminiImagesPreservesErrorsAndUsageDiagnostics(t *testing.T) {
 		name, body string
 		status     int
 		wantError  bool
+		wantReplay execution.ReplaySafety
 	}{
-		{name: "rate limit", body: `{"error":{"code":429,"message":"rate limited","status":"RESOURCE_EXHAUSTED"}}`, status: 429, wantError: true},
-		{name: "no image", body: `{"candidates":[]}`, status: 200, wantError: true},
+		{name: "rate limit", body: `{"error":{"code":429,"message":"rate limited","status":"RESOURCE_EXHAUSTED"}}`, status: 429, wantError: true, wantReplay: execution.ReplaySafetyRejectedBeforeProcessing},
+		{name: "no image", body: `{"candidates":[]}`, status: 200, wantError: true, wantReplay: execution.ReplaySafetyUnknown},
 		{name: "invalid usage", body: strings.Replace(geminiImagesResponse, `"promptTokenCount":100,"cachedContentTokenCount":40,"candidatesTokenCount":20,"thoughtsTokenCount":5,"totalTokenCount":125`, `"promptTokenCount":"invalid","candidatesTokenCount":"invalid"`, 1), status: 200},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -182,7 +183,7 @@ func TestGeminiImagesPreservesErrorsAndUsageDiagnostics(t *testing.T) {
 				if wantStatus == 200 {
 					wantStatus = http.StatusBadGateway
 				}
-				if result.StatusCode != wantStatus || result.DispatchState != execution.DispatchMaybeSent || result.Error.ReplaySafety != execution.ReplaySafetyUnknown {
+				if result.StatusCode != wantStatus || result.DispatchState != execution.DispatchMaybeSent || result.Error.ReplaySafety != test.wantReplay {
 					t.Fatalf("failure = %+v", result)
 				}
 			} else {
