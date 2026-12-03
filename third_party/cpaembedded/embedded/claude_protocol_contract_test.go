@@ -225,8 +225,11 @@ func TestClaudeHTTPExecutorStreamsSequentialOpenAIToolCallIndices(t *testing.T) 
 		t.Fatal(err)
 	}
 	type toolCall struct {
-		Index *int   `json:"index"`
-		ID    string `json:"id"`
+		Index    *int   `json:"index"`
+		ID       string `json:"id"`
+		Function struct {
+			Arguments string `json:"arguments"`
+		} `json:"function"`
 	}
 	var calls []toolCall
 	for chunk := range stream.Chunks {
@@ -244,8 +247,25 @@ func TestClaudeHTTPExecutorStreamsSequentialOpenAIToolCallIndices(t *testing.T) 
 			calls = append(calls, envelope.Choices[0].Delta.ToolCalls...)
 		}
 	}
-	if len(calls) != 2 || calls[0].Index == nil || *calls[0].Index != 0 || calls[0].ID != "tool-one" ||
-		calls[1].Index == nil || *calls[1].Index != 1 || calls[1].ID != "tool-two" {
-		t.Fatalf("streamed tool calls = %#v, want zero-based sequential indices", calls)
+	// CPA 8.1.10 起参数按增量分段输出；后续分段只带 index，需按 index 汇总校验。
+	var ids []string
+	arguments := map[int]string{}
+	for _, call := range calls {
+		if call.Index == nil {
+			t.Fatalf("streamed tool call without index = %#v", call)
+		}
+		if call.ID != "" {
+			if *call.Index != len(ids) {
+				t.Fatalf("tool %q index = %d, want %d", call.ID, *call.Index, len(ids))
+			}
+			ids = append(ids, call.ID)
+		} else if *call.Index >= len(ids) {
+			t.Fatalf("argument delta index = %d before its tool call started", *call.Index)
+		}
+		arguments[*call.Index] += call.Function.Arguments
+	}
+	if len(ids) != 2 || ids[0] != "tool-one" || ids[1] != "tool-two" ||
+		len(arguments) != 2 || arguments[0] != "{}" || arguments[1] != "{}" {
+		t.Fatalf("streamed tool calls ids=%v arguments=%v, want zero-based sequential indices", ids, arguments)
 	}
 }

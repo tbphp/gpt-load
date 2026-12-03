@@ -129,22 +129,22 @@ func TestDiscoverAntigravityProjectUsesCPAControlPlaneHeaders(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/load":
-			if request.Header.Get("Accept") != "" || request.Header.Get("User-Agent") != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") ||
+			if request.Header.Get("Accept") != "" || request.Header.Get("User-Agent") != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") ||
 				request.Header.Get("X-Goog-Api-Client") != "" {
 				t.Fatalf("loadCodeAssist headers = %#v", request.Header)
 			}
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`))
 		case "/onboard":
-			if request.Header.Get("Accept") != "*/*" || request.Header.Get("User-Agent") != misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") ||
-				request.Header.Get("X-Goog-Api-Client") != misc.AntigravityGoogAPIClientUA {
+			if request.Header.Get("Accept") != "*/*" || request.Header.Get("User-Agent") != misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") ||
+				request.Header.Get("X-Goog-Api-Client") != "" {
 				t.Fatalf("onboardUser headers = %#v", request.Header)
 			}
 			var body map[string]any
 			err := json.NewDecoder(request.Body).Decode(&body)
 			metadata, metadataOK := body["metadata"].(map[string]any)
 			if err != nil || body["tier_id"] != "free-tier" ||
-				!metadataOK || metadata["ide_version"] != misc.AntigravityVersionFromUserAgent(misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)")) {
+				!metadataOK || metadata["ide_version"] != misc.AntigravityVersionFromUserAgent(misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)")) {
 				t.Fatalf("onboardUser body = %#v, error = %v", body, err)
 			}
 			writer.Header().Set("Content-Type", "application/json")
@@ -489,7 +489,7 @@ func TestDiscoverAntigravityModelsRejectsExcessiveModelMap(t *testing.T) {
 }
 
 func TestFetchAntigravityPlanUsesDefaultHubRequest(t *testing.T) {
-	const userAgent = "antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)"
+	const userAgent = "antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)"
 	calls := 0
 	client := &http.Client{Transport: claudeRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		calls++
@@ -875,6 +875,127 @@ func TestAntigravityExecutionOnlyBridgeDoesNotRetryOrKeepPrivateCooldown(t *test
 	}
 }
 
+func TestAntigravityExecutionOnlyBridgeBlocksSDKSameAuthRetries(t *testing.T) {
+	// CPA 8.1.9 起会对这些失败用同一凭据自行重发；网关的一次尝试只能产生一次上游请求。
+	failures := []struct {
+		name, contentType, body string
+		status                  int
+	}{
+		{"plain_502", "text/plain", "502 Bad Gateway", http.StatusBadGateway},
+		{"overloaded_503", "application/json", `{"error":{"code":503,"message":"prefill_queue_overloaded","status":"UNAVAILABLE"}}`, http.StatusServiceUnavailable},
+		{"tpu_500", "application/json", `{"error":{"code":500,"message":"TPU device returned error","status":"INTERNAL"}}`, http.StatusInternalServerError},
+		{"overloaded_429", "application/json", `{"error":{"code":429,"message":"overloaded_too_many_retries_per_request","status":"RESOURCE_EXHAUSTED"}}`, http.StatusTooManyRequests},
+		{"incomplete_envelope_400", "application/json", `{"error":{"code":400,"message":"Incomplete envelope: unexpected EOF","status":"INVALID_ARGUMENT"}}`, http.StatusBadRequest},
+	}
+	operations := []struct {
+		name, model string
+		stream      bool
+	}{
+		{"generate", "gemini-live", false},
+		{"stream", "gemini-live", true},
+		{"image", "gemini-3-pro-image", false},
+	}
+	credential := AntigravityCredential{
+		Type: ProviderAntigravity, AccessToken: "access-secret", RefreshToken: "refresh-secret",
+		AccountID: "google-account-one", Email: "owner@example.com", ProjectID: "project-one",
+		Expire: "2030-01-01T00:00:00Z",
+	}
+	for _, failure := range failures {
+		for _, operation := range operations {
+			t.Run(failure.name+"/"+operation.name, func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+					calls.Add(1)
+					writer.Header().Set("Content-Type", failure.contentType)
+					writer.WriteHeader(failure.status)
+					_, _ = io.WriteString(writer, failure.body)
+				}))
+				defer server.Close()
+				executor := newAntigravityHTTPExecutor(server.URL)
+				request := ExecuteRequest{
+					Model: operation.model, Format: "gemini",
+					Payload:         []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`),
+					OriginalRequest: []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`),
+				}
+				var err error
+				if operation.stream {
+					var response *ExecuteStreamResponse
+					response, err = executor.ExecuteStreamCanonical(t.Context(), "credential-one", credential, request)
+					if err == nil {
+						for chunk := range response.Chunks {
+							if chunk.Err != nil && err == nil {
+								err = chunk.Err
+							}
+						}
+					}
+				} else {
+					_, err = executor.ExecuteCanonical(t.Context(), "credential-one", credential, request)
+				}
+				var upstream *AntigravityExecutionError
+				if !errors.As(err, &upstream) || upstream.StatusCode() != failure.status || calls.Load() != 1 {
+					t.Fatalf("error=%v upstream calls=%d, want status %d from one dispatch", err, calls.Load(), failure.status)
+				}
+			})
+		}
+	}
+}
+
+func TestAntigravityExecutionOnlyBridgeAdvancesContinuationWithoutLegRetries(t *testing.T) {
+	credential := AntigravityCredential{
+		Type: ProviderAntigravity, AccessToken: "access-secret", RefreshToken: "refresh-secret",
+		AccountID: "google-account-one", Email: "owner@example.com", ProjectID: "project-one",
+		Expire: "2030-01-01T00:00:00Z",
+	}
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			var firstLegCalls, secondLegCalls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				if strings.Contains(string(body), `"continuationToken":"leg-two"`) {
+					// 下一段续写可以发起，但失败后不能由 SDK 重发同一续写令牌。
+					secondLegCalls.Add(1)
+					writer.Header().Set("Content-Type", "application/json")
+					writer.WriteHeader(http.StatusGatewayTimeout)
+					_, _ = io.WriteString(writer, `{"error":{"code":504,"message":"TPU device returned error","status":"DEADLINE_EXCEEDED"}}`)
+					return
+				}
+				firstLegCalls.Add(1)
+				leg := `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"part one"}]},"finishReason":"CONTINUATION","continuationToken":"leg-two"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":2,"totalTokenCount":4}}}`
+				if stream {
+					writer.Header().Set("Content-Type", "text/event-stream")
+					leg = "data: " + leg + "\n\n"
+				} else {
+					writer.Header().Set("Content-Type", "application/json")
+				}
+				_, _ = io.WriteString(writer, leg)
+			}))
+			defer server.Close()
+			executor := newAntigravityHTTPExecutor(server.URL)
+			// Gemini 原生格式会把续写令牌透传给客户端；OpenAI Chat 由 CPA 发起下一段。
+			request := ExecuteRequest{
+				Model: "gemini-live", Format: "openai",
+				Payload:         []byte(`{"model":"gemini-live","messages":[{"role":"user","content":"hello"}]}`),
+				OriginalRequest: []byte(`{"model":"gemini-live","messages":[{"role":"user","content":"hello"}]}`),
+			}
+			if stream {
+				response, err := executor.ExecuteStreamCanonical(t.Context(), "credential-one", credential, request)
+				if err == nil {
+					for range response.Chunks {
+					}
+				}
+			} else {
+				_, _ = executor.ExecuteCanonical(t.Context(), "credential-one", credential, request)
+			}
+			if firstLegCalls.Load() != 1 || secondLegCalls.Load() != 1 {
+				t.Fatalf("first/second leg dispatches = %d/%d, want 1/1", firstLegCalls.Load(), secondLegCalls.Load())
+			}
+		})
+	}
+}
+
 func TestAntigravityForbiddenIsNotMarkedRequestScoped(t *testing.T) {
 	err := normalizeAntigravityExecutionError(antigravityStatusTestError{
 		status: http.StatusForbidden,
@@ -928,7 +1049,7 @@ func TestAntigravityExecutionOnlyBridgeNeverRefreshesPreparedNearExpiryToken(t *
 
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") {
 			t.Errorf("execution identity = %q; want the pinned client version", got)
 		}
 		if request.URL.Path != "/v1internal:generateContent" {
@@ -985,7 +1106,7 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing
 
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") {
 			t.Errorf("stream identity = %q; want the pinned client version", got)
 		}
 		if request.URL.Path != "/v1internal:streamGenerateContent" {
@@ -1052,7 +1173,7 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *tes
 func TestAntigravityExecutionOnlyBridgeCountsTokensUpstreamForDeclaredProtocols(t *testing.T) {
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.34.0 (aidev_client; os_type=darwin; arch=arm64; cl=1026637980)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.36.0 (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)") {
 			t.Errorf("token-count identity = %q; want the pinned client version", got)
 		}
 		calls++
@@ -1153,54 +1274,6 @@ func TestAntigravityExecutionRequestUsesOnlyPrivateContinuityScope(t *testing.T)
 	fallback := prepareAntigravityExecutionRequest(ExecuteRequest{AttemptID: "attempt-one"})
 	if fallback.ContinuityKey == "" || antigravityExecutorOptions(fallback, "gemini", false).Metadata[cliproxyexecutor.ExecutionSessionMetadataKey] == "" {
 		t.Fatalf("fallback continuity = %#v", fallback)
-	}
-}
-
-func TestNormalizeAntigravityConvertedUsagePreservesReasoningAndCacheSemantics(t *testing.T) {
-	tests := []struct {
-		name   string
-		format string
-		stream bool
-		body   string
-		want   string
-	}{
-		{
-			name: "OpenAI chat unary already includes reasoning tokens", format: "openai",
-			body: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "OpenAI chat stream already includes reasoning tokens", format: "openai", stream: true,
-			body: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"prompt_tokens":10,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "Responses unary already includes reasoning tokens", format: "openai-response",
-			body: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "Responses stream already includes reasoning tokens", format: "openai-response", stream: true,
-			body: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-			want: `{"usage":{"input_tokens":10,"output_tokens":10,"output_tokens_details":{"reasoning_tokens":6}}}`,
-		},
-		{
-			name: "Anthropic unary subtracts cached input", format: "claude",
-			body: `{"usage":{"input_tokens":10,"cache_read_input_tokens":4,"output_tokens":3}}`,
-			want: `{"usage":{"input_tokens":6,"cache_read_input_tokens":4,"output_tokens":3}}`,
-		},
-		{
-			name: "Anthropic stream already has uncached input", format: "claude", stream: true,
-			body: `{"usage":{"input_tokens":6,"cache_read_input_tokens":4,"output_tokens":3}}`,
-			want: `{"usage":{"input_tokens":6,"cache_read_input_tokens":4,"output_tokens":3}}`,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := string(normalizeAntigravityConvertedUsage(test.format, test.stream, []byte(test.body))); got != test.want {
-				t.Fatalf("usage = %s, want %s", got, test.want)
-			}
-		})
 	}
 }
 

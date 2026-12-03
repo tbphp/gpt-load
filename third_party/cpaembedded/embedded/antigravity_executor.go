@@ -2,11 +2,14 @@ package embedded
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -100,8 +103,9 @@ func newAntigravityHTTPExecutor(baseURL string) *antigravityHTTPExecutor {
 	if baseURL == "" {
 		baseURL = antigravityExecutionBase
 	}
-	// RequestRetry=0 and a fixed auth base_url guarantee that CPA never retries
-	// within a GPT-Load attempt or falls back between daily and production hosts.
+	// RequestRetry=0, the auth's stop rules and a fixed auth base_url guarantee
+	// that CPA never retries within a GPT-Load attempt or falls back between
+	// daily and production hosts.
 	// QuotaExceeded remains zero-valued, so no credits flag can trigger paid use.
 	// CPA's global signature cache is only used by its Antigravity translator and
 	// is not scoped by GPT-Load tenant or credential. Keep it disabled; the
@@ -123,10 +127,24 @@ func (executor *antigravityHTTPExecutor) executionBaseURL(apiRoot string) (strin
 	return endpoints.ExecutionBase, nil
 }
 
+// antigravityNoSameAuthRetryRules 让 CPA 对会自行同凭据重发的失败立即返回。
+// CPA 8.1.9 起对首段与续写分段的这些失败最多再发 3 次，RequestRetry 管不到；重试与重放安全由
+// GPT-Load 按尝试负责，成功后的下一段续写不受影响。状态集对齐 8.1.11 的
+// shouldAntigravitySameAuthMicroRetry 与 shouldAntigravityContinuationLegRetry，升级 CPA 时需复核。
+// 400 只匹配不完整封包，不影响续写分段的预算耗尽处理。
+var antigravityNoSameAuthRetryRules = []internalconfig.RequestScopedErrorRule{
+	{Status: http.StatusBadRequest, MatchRegexr: []string{`(?i)incomplete envelope: unexpected eof`}, Action: cliproxyauth.RequestScopedActionStop},
+	{Status: http.StatusTooManyRequests, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
+	{Status: http.StatusInternalServerError, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
+	{Status: http.StatusBadGateway, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
+	{Status: http.StatusServiceUnavailable, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
+	{Status: http.StatusGatewayTimeout, MatchRegexr: []string{`^`}, Action: cliproxyauth.RequestScopedActionStop},
+}
+
 // NewAntigravityAuth creates a transient CPA auth object. credentialID is
 // intentionally not used as Auth.ID: CPA's private 429 cooldown map is keyed
 // by that field, while GPT-Load owns all credential health and cooldown state.
-func NewAntigravityAuth(_ string, credential AntigravityCredential, baseURL string) *cliproxyauth.Auth {
+func NewAntigravityAuth(credentialID string, credential AntigravityCredential, baseURL string) *cliproxyauth.Auth {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = antigravityExecutionBase
 	}
@@ -134,12 +152,21 @@ func NewAntigravityAuth(_ string, credential AntigravityCredential, baseURL stri
 	// token and owns durable refresh, so use an ephemeral far-future expiry and
 	// never pass a refresh token into this execution-only auth.
 	now := time.Now().UTC()
+	origin, _, _ := splitAntigravityBaseURL(baseURL)
+	attributes := map[string]string{
+		"base_url":   origin,
+		"user_agent": antigravityUserAgent,
+	}
+	// 没有 refresh token 时，CPA 按 access token 派生签名与会话归属，刷新后会清洗历史签名。
+	// 用凭据 ID 与刷新时校验的 Google AccountID 派生 CPA 为外部宿主预留的稳定注册标识，
+	// 跨 token 和邮箱刷新保持、跨凭据隔离；邮箱会随 UserInfo 变化，不参与派生。
+	if credentialID = strings.TrimSpace(credentialID); credentialID != "" {
+		sum := sha256.Sum256([]byte("gpt-load-antigravity\x00" + credentialID + "\x00" + strings.TrimSpace(credential.AccountID)))
+		attributes[cliproxyauth.AntigravityModelEnumHomeScopeAttribute] = hex.EncodeToString(sum[:])
+	}
 	return &cliproxyauth.Auth{
-		Provider: ProviderAntigravity,
-		Attributes: map[string]string{
-			"base_url":   strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-			"user_agent": antigravityUserAgent,
-		},
+		Provider:   ProviderAntigravity,
+		Attributes: attributes,
 		Metadata: map[string]any{
 			"type":         ProviderAntigravity,
 			"access_token": credential.AccessToken,
@@ -148,6 +175,8 @@ func NewAntigravityAuth(_ string, credential AntigravityCredential, baseURL stri
 			"timestamp":    now.UnixMilli(),
 			"expires_in":   int64(24 * 60 * 60),
 			"expired":      now.Add(24 * time.Hour).Format(time.RFC3339),
+			// CPA 按 auth metadata 读取请求级规则，优先于全局配置。
+			"request_scoped_errors": antigravityNoSameAuthRetryRules,
 		},
 	}
 }
@@ -169,6 +198,9 @@ func (executor *antigravityHTTPExecutor) ExecuteCanonical(
 		return ExecuteResponse{}, err
 	}
 	request = prepareAntigravityExecutionRequest(request)
+	if err := rejectForeignAntigravityCompaction(request); err != nil {
+		return ExecuteResponse{}, err
+	}
 	request.ContinuityKey = targetContinuityScope(request.ContinuityKey, baseURL)
 	format := sdktranslator.FromString(request.Format)
 	auth := NewAntigravityAuth(credentialID, credential, baseURL)
@@ -187,7 +219,7 @@ func (executor *antigravityHTTPExecutor) ExecuteCanonical(
 			AppliedReasoningBudgetTokens: observation.reasoningBudgetTokens()}, normalizeAntigravityExecutionError(err)
 	}
 	return ExecuteResponse{
-		Payload: normalizeAntigravityConvertedUsage(request.Format, false, response.Payload), Headers: response.Headers.Clone(),
+		Payload: response.Payload, Headers: response.Headers.Clone(),
 		AppliedReasoningEffort:       observation.reasoningEffort(),
 		AppliedReasoningMode:         observation.reasoningMode(),
 		AppliedReasoningBudgetTokens: observation.reasoningBudgetTokens(),
@@ -247,6 +279,9 @@ func (executor *antigravityHTTPExecutor) ExecuteStreamCanonical(
 		return nil, err
 	}
 	request = prepareAntigravityExecutionRequest(request)
+	if err := rejectForeignAntigravityCompaction(request); err != nil {
+		return nil, err
+	}
 	request.ContinuityKey = targetContinuityScope(request.ContinuityKey, baseURL)
 	format := sdktranslator.FromString(request.Format)
 	auth := NewAntigravityAuth(credentialID, credential, baseURL)
@@ -268,7 +303,7 @@ func (executor *antigravityHTTPExecutor) ExecuteStreamCanonical(
 	go func() {
 		defer close(chunks)
 		for chunk := range response.Chunks {
-			converted := ExecuteStreamChunk{Payload: normalizeAntigravityConvertedUsage(request.Format, true, chunk.Payload)}
+			converted := ExecuteStreamChunk{Payload: chunk.Payload}
 			if chunk.Err != nil {
 				converted.Err = normalizeAntigravityExecutionError(chunk.Err)
 			}
@@ -316,6 +351,23 @@ func prepareAntigravityExecutionRequest(request ExecuteRequest) ExecuteRequest {
 	return request
 }
 
+// rejectForeignAntigravityCompaction 在发送前拒绝无法展开的 compaction。
+// CPA 8.1.9 起会丢弃这类条目后继续请求，静默丢失上下文，因此保留原有的 400 契约。
+func rejectForeignAntigravityCompaction(request ExecuteRequest) error {
+	for _, payload := range [][]byte{request.Payload, request.OriginalRequest} {
+		if !helps.HasResponsesCompactionItem(payload) {
+			continue
+		}
+		if _, err := helps.ExpandAntigravityCompactionCapsules(payload); err != nil {
+			return &AntigravityExecutionError{
+				status: http.StatusBadRequest, requestScoped: true,
+				summary: antigravityExecutionSummary(http.StatusBadRequest, "", ""),
+			}
+		}
+	}
+	return nil
+}
+
 func stripAntigravityReplayInputs(raw []byte) []byte {
 	if len(raw) == 0 {
 		return nil
@@ -345,38 +397,6 @@ func stripAntigravityReplayHeaders(headers http.Header) {
 			delete(headers, name)
 		}
 	}
-}
-
-func normalizeAntigravityConvertedUsage(format string, stream bool, raw []byte) []byte {
-	result := append([]byte(nil), raw...)
-	format = strings.TrimSpace(format)
-	switch format {
-	case "claude":
-		if stream {
-			return result
-		}
-		return subtractAntigravityUsageIntegers(result, "usage.input_tokens", "usage.cache_read_input_tokens")
-	default:
-		return result
-	}
-}
-
-func subtractAntigravityUsageIntegers(raw []byte, totalPath, cachedPath string) []byte {
-	total, totalOK := antigravityUsageInteger(raw, totalPath)
-	cached, cachedOK := antigravityUsageInteger(raw, cachedPath)
-	if !totalOK || !cachedOK {
-		return raw
-	}
-	uncached := total - cached
-	if uncached < 0 {
-		uncached = 0
-	}
-	updated, err := sjson.SetBytes(raw, totalPath, uncached)
-	if err != nil {
-		return raw
-	}
-	clear(raw)
-	return updated
 }
 
 func antigravityUsageInteger(raw []byte, path string) (int64, bool) {
@@ -485,9 +505,50 @@ func (executor *antigravityHTTPExecutor) executionContext(
 	if err != nil {
 		return nil, fmt.Errorf("prepare Antigravity execution transport: %w", err)
 	}
+	var base http.RoundTripper = transport
+	if _, host, prefix := splitAntigravityBaseURL(baseURL); prefix != "" {
+		base = antigravityPathPrefixRoundTripper{base: transport, host: host, prefix: prefix}
+	}
 	return context.WithValue(ctx, "cliproxy.roundtripper", noRedirectRoundTripper{
-		base: transport, observation: observation,
+		base: base, observation: observation,
 	}), nil
+}
+
+// splitAntigravityBaseURL 拆出 CPA 可接受的 scheme://host、请求 host 与路径前缀。
+// CPA 会丢弃带路径的 base_url 并回落官方端点，因此前缀由执行 transport 补回。
+func splitAntigravityBaseURL(baseURL string) (origin, host, prefix string) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return baseURL, "", ""
+	}
+	// 经 url.URL 重新编码，保留 IPv6 区域标识的 %25 转义。
+	origin = (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host}).String()
+	return origin, parsed.Host, strings.TrimRight(parsed.EscapedPath(), "/")
+}
+
+// antigravityPathPrefixRoundTripper 只为发往代理根 host 的请求补上路径前缀。
+type antigravityPathPrefixRoundTripper struct {
+	base   http.RoundTripper
+	host   string
+	prefix string
+}
+
+func (t antigravityPathPrefixRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != t.host {
+		return t.base.RoundTrip(req)
+	}
+	rawPath := t.prefix + req.URL.EscapedPath()
+	path, err := url.PathUnescape(rawPath)
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	req = req.Clone(req.Context())
+	req.URL.Path, req.URL.RawPath = path, rawPath
+	return t.base.RoundTrip(req)
 }
 
 func normalizeAntigravityExecutionError(err error) error {
