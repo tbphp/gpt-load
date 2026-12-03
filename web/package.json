@@ -19,16 +19,16 @@
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",
-    "@lucide/vue": "1.75.0",
-    "@tanstack/vue-query": "5.108.0",
+    "@lucide/vue": "1.80.0",
+    "@tanstack/vue-query": "5.108.4",
     "reka-ui": "2.11.0",
-    "vue": "3.5.45",
-    "vue-i18n": "11.4.22",
+    "vue": "3.5.46",
+    "vue-i18n": "11.4.24",
     "vue-router": "5.5.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.4",
     "@vitejs/plugin-vue": "6.0.11",
     "@vue/eslint-config-typescript": "14.9.0",
     "eslint": "10.15.0",
