@@ -24,8 +24,8 @@ quota policy. This bridge only exposes:
 - Antigravity browser OAuth, strict native-file enrichment, stable Google account identity,
   model discovery, plan/Google One AI credits observation, and upstream quota-window observation;
 - the execution-only Antigravity HTTP executor, upstream CountTokens request, and supported
-  protocol translators, with CPA refresh, fallback, cooldown, paid-credit fallback, and global
-  signature cache disabled.
+  protocol translators, with CPA refresh, same-auth retry, fallback, cooldown, paid-credit
+  fallback, and global signature cache disabled.
 - xAI OIDC discovery, one-shot device-code begin/poll, strict native/canonical file enrichment,
   stable OIDC subject identity, and one-shot context-aware refresh;
 - the execution-only Grok HTTP executor, live OAuth model discovery, proactive billing

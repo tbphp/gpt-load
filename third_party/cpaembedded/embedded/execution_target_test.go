@@ -138,6 +138,22 @@ func TestAntigravityExecutionUsesAPIProxyRoot(t *testing.T) {
 	}
 }
 
+func TestAntigravityProxyRootKeepsIPv6Zone(t *testing.T) {
+	const baseURL = "https://[fe80::1%25en0]/team-a"
+	if got := NewAntigravityAuth("zone-probe", AntigravityCredential{}, baseURL).Attributes["base_url"]; got != "https://[fe80::1%25en0]" {
+		t.Fatalf("base_url = %q", got)
+	}
+	ctx, err := newAntigravityHTTPExecutor("").executionContext(t.Context(), "zone-probe", "", baseURL, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, _ := ctx.Value("cliproxy.roundtripper").(noRedirectRoundTripper)
+	prefixed, ok := transport.base.(antigravityPathPrefixRoundTripper)
+	if !ok || prefixed.host != "[fe80::1%en0]" || prefixed.prefix != "/team-a" {
+		t.Fatalf("prefix transport = %T host=%q prefix=%q", transport.base, prefixed.host, prefixed.prefix)
+	}
+}
+
 func TestSubscriptionProxyKeepsLocalTokenCountsOffline(t *testing.T) {
 	ctx := context.WithValue(t.Context(), "cliproxy.roundtripper", http.RoundTripper(claudeRoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("local token counting sent an upstream request")

@@ -875,6 +875,71 @@ func TestAntigravityExecutionOnlyBridgeDoesNotRetryOrKeepPrivateCooldown(t *test
 	}
 }
 
+func TestAntigravityExecutionOnlyBridgeBlocksSDKSameAuthRetries(t *testing.T) {
+	// CPA 8.1.9 起会对这些失败用同一凭据自行重发；网关的一次尝试只能产生一次上游请求。
+	failures := []struct {
+		name, contentType, body string
+		status                  int
+	}{
+		{"plain_502", "text/plain", "502 Bad Gateway", http.StatusBadGateway},
+		{"overloaded_503", "application/json", `{"error":{"code":503,"message":"prefill_queue_overloaded","status":"UNAVAILABLE"}}`, http.StatusServiceUnavailable},
+		{"tpu_500", "application/json", `{"error":{"code":500,"message":"TPU device returned error","status":"INTERNAL"}}`, http.StatusInternalServerError},
+		{"overloaded_429", "application/json", `{"error":{"code":429,"message":"overloaded_too_many_retries_per_request","status":"RESOURCE_EXHAUSTED"}}`, http.StatusTooManyRequests},
+		{"incomplete_envelope_400", "application/json", `{"error":{"code":400,"message":"Incomplete envelope: unexpected EOF","status":"INVALID_ARGUMENT"}}`, http.StatusBadRequest},
+	}
+	operations := []struct {
+		name, model string
+		stream      bool
+	}{
+		{"generate", "gemini-live", false},
+		{"stream", "gemini-live", true},
+		{"image", "gemini-3-pro-image", false},
+	}
+	credential := AntigravityCredential{
+		Type: ProviderAntigravity, AccessToken: "access-secret", RefreshToken: "refresh-secret",
+		AccountID: "google-account-one", Email: "owner@example.com", ProjectID: "project-one",
+		Expire: "2030-01-01T00:00:00Z",
+	}
+	for _, failure := range failures {
+		for _, operation := range operations {
+			t.Run(failure.name+"/"+operation.name, func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+					calls.Add(1)
+					writer.Header().Set("Content-Type", failure.contentType)
+					writer.WriteHeader(failure.status)
+					_, _ = io.WriteString(writer, failure.body)
+				}))
+				defer server.Close()
+				executor := newAntigravityHTTPExecutor(server.URL)
+				request := ExecuteRequest{
+					Model: operation.model, Format: "gemini",
+					Payload:         []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`),
+					OriginalRequest: []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`),
+				}
+				var err error
+				if operation.stream {
+					var response *ExecuteStreamResponse
+					response, err = executor.ExecuteStreamCanonical(t.Context(), "credential-one", credential, request)
+					if err == nil {
+						for chunk := range response.Chunks {
+							if chunk.Err != nil && err == nil {
+								err = chunk.Err
+							}
+						}
+					}
+				} else {
+					_, err = executor.ExecuteCanonical(t.Context(), "credential-one", credential, request)
+				}
+				var upstream *AntigravityExecutionError
+				if !errors.As(err, &upstream) || upstream.StatusCode() != failure.status || calls.Load() != 1 {
+					t.Fatalf("error=%v upstream calls=%d, want status %d from one dispatch", err, calls.Load(), failure.status)
+				}
+			})
+		}
+	}
+}
+
 func TestAntigravityForbiddenIsNotMarkedRequestScoped(t *testing.T) {
 	err := normalizeAntigravityExecutionError(antigravityStatusTestError{
 		status: http.StatusForbidden,
