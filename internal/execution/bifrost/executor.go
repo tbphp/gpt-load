@@ -1174,7 +1174,7 @@ func normalizeImagesAttemptResult(spec execution.AttemptSpec, result *execution.
 		result.Model = ""
 	}
 	if result.Error != nil && result.Error.ReplaySafety == "" {
-		result.Error.ReplaySafety = execution.ReplaySafetyUnknown
+		result.Error.ReplaySafety = imagesReplaySafety(result.ResponseStarted, result.StatusCode, result.Error)
 	}
 }
 
@@ -1185,8 +1185,24 @@ func normalizeImagesStreamResult(spec execution.AttemptSpec, result *execution.S
 	result.Usage = nil
 	result.Model = ""
 	if result.Error != nil && result.Error.ReplaySafety == "" {
-		result.Error.ReplaySafety = execution.ReplaySafetyUnknown
+		result.Error.ReplaySafety = imagesReplaySafety(result.ResponseStarted, result.StatusCode, result.Error)
 	}
+}
+
+// imagesReplaySafety 只把上游响应本身的 429/503 视为处理前拒绝。生图耗时长，
+// 其余失败可能发生在生成途中或前置代理超时之后，无法确认上游是否已经生成并计费。
+// 流建立后的错误保留外层 2xx 状态，不会被当成处理前拒绝。
+func imagesReplaySafety(
+	responseStarted bool,
+	statusCode int,
+	evidence *execution.ErrorEvidence,
+) execution.ReplaySafety {
+	if responseStarted && evidence.Kind == execution.ErrorKindHTTP &&
+		(evidence.OriginHint == "" || evidence.OriginHint == execution.ErrorOriginUpstream) &&
+		(statusCode == http.StatusTooManyRequests || statusCode == http.StatusServiceUnavailable) {
+		return execution.ReplaySafetyRejectedBeforeProcessing
+	}
+	return execution.ReplaySafetyUnknown
 }
 
 func validResponsesPassthroughShape(spec execution.AttemptSpec, stream bool) bool {
