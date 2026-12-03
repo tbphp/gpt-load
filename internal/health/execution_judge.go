@@ -397,6 +397,18 @@ func decisionForExecutionCategory(
 		return rateLimitDecision(attempt, decisionContext)
 	case FailureCategoryModelUnavailable:
 		retry := retryUnlessExplicitlyUnknown(attempt.Evidence)
+		effect := EffectNone
+		scope = scopeOrDefault(scope, execution.ErrorScopeModel)
+		status := attempt.StatusCode
+		if status == 0 {
+			status = attempt.Evidence.StatusCode
+		}
+		// 上游以 5xx 报告模型不可用（如 New API 在模型已配置但没有可用渠道时返回 503 model_not_found），
+		// 说明整个上游暂时无法提供该模型，同组其他凭据连接同一上游，换候选时跳过当前分组；
+		// 4xx 仍视为当前凭据或模型映射不可用，只换候选。
+		if status >= http.StatusInternalServerError && status <= 599 {
+			effect, scope = EffectSkipGroup, execution.ErrorScopeGroup
+		}
 		if decisionContext.Operation.ReplayPolicy() == execution.ReplayPolicyRequireRejectedBeforeProcessing {
 			ruleID := RuleID("images.model_unavailable")
 			if decisionContext.Operation == execution.OperationEmbeddingsCreate {
@@ -411,18 +423,18 @@ func decisionForExecutionCategory(
 			return decision(
 				category,
 				origin,
-				scopeOrDefault(scope, execution.ErrorScopeModel),
+				scope,
 				retry,
-				EffectNone,
+				effect,
 				ruleID,
 			)
 		}
 		return decision(
 			category,
 			origin,
-			scopeOrDefault(scope, execution.ErrorScopeModel),
+			scope,
 			retry,
-			EffectNone,
+			effect,
 			"model.unavailable",
 		)
 	case FailureCategoryInvalidKey:
