@@ -600,6 +600,7 @@ export default {
         resetCreditsCount: '{count} 件利用可能',
         resetCreditsTooltipTitle: 'リセットクレジットの詳細',
         resetCreditsTooltipItem: '{index} 件目：{expires}',
+        resetCreditExpiryRemaining: '{time}（残り {remaining}）',
         resetCreditsTooltipNoDetails: '上流から個別の期限情報が提供されていません',
         resetCreditsTooltipMore: 'ほか {count} 件は個別の期限情報がありません',
         resetCreditPermanent: '期限なし',
