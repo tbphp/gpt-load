@@ -158,6 +158,7 @@ func modelListProtocols(value protocol.Protocol) []protocol.Protocol {
 			protocol.OpenAIResponses,
 			protocol.OpenAIImages,
 			protocol.OpenAIEmbeddings,
+			protocol.OpenAIDecisions,
 			protocol.CodexLive,
 			protocol.Rerank,
 			protocol.Decisions,

@@ -83,6 +83,8 @@ func modelRewriter(clientProtocol protocol.Protocol) (dialect.ModelRewriter, err
 		return dialect.NewGeminiEmbeddings(), nil
 	case protocol.GeminiDecisions:
 		return dialect.NewGeminiDecisions(), nil
+	case protocol.OpenAIDecisions:
+		return dialect.NewOpenAIDecisions(), nil
 	default:
 		return nil, fmt.Errorf("unsupported client protocol")
 	}

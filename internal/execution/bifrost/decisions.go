@@ -85,16 +85,20 @@ type decisionsWireFormat interface {
 
 // decisionsWire 返回决策类协议在客户端侧的入口路径与对应方言。
 func decisionsWire(clientProtocol protocol.Protocol) (string, decisionsWireFormat) {
-	if clientProtocol == protocol.GeminiDecisions {
+	switch clientProtocol {
+	case protocol.GeminiDecisions:
 		return "/v1beta/decisions", dialect.NewGeminiDecisions()
+	case protocol.OpenAIDecisions:
+		return "/v1/decisions", dialect.NewOpenAIDecisions()
+	default:
+		return "/v1/systemone", dialect.NewDecisions()
 	}
-	return "/v1/systemone", dialect.NewDecisions()
 }
 
-// decisionsProbeBody 构造只含一道 noul 题的最小探测请求；Gemini 用 input 字段且 criteria 可省略。
+// decisionsProbeBody 构造只含一道 noul 题的最小探测请求；Gemini 与 OpenAI 兼容端点用 input 字段且 criteria 可省略。
 func decisionsProbeBody(clientProtocol protocol.Protocol, model string) map[string]any {
 	question := map[string]any{"type": "noul", "instructions": "Is the service ready?"}
-	if clientProtocol == protocol.GeminiDecisions {
+	if clientProtocol == protocol.GeminiDecisions || clientProtocol == protocol.OpenAIDecisions {
 		return map[string]any{"model": model, "input": "ping", "questions": map[string]any{"ready": question}}
 	}
 	question["criteria"] = map[string]string{"true": "Ready", "false": "Not ready"}
@@ -129,13 +133,31 @@ func decisionsTarget(resolved channel.ResolvedTarget) (string, string, error) {
 			}
 		}
 		return baseURL, "/decisions", nil
+	case channel.ProviderOpenAI:
+		if !configured {
+			baseURL, _, err = sdkDefaultBaseURL(resolved.ProviderKind)
+			if err != nil {
+				return "", "", err
+			}
+		}
+		return baseURL, "/v1/decisions", nil
+	case channel.ProviderOpenAICompatible:
+		if !configured {
+			return "", "", fmt.Errorf("compatible decisions base URL is required")
+		}
+		return baseURL, "/decisions", nil
+	case channel.ProviderAzureOpenAI:
+		// Azure 地址由 Bifrost 按 endpoint 拼接 /openai/v1/decisions，不做 UpstreamURL 覆盖。
+		return "", "/openai/v1/decisions", nil
 	default:
 		return "", "", fmt.Errorf("unsupported decisions provider")
 	}
 }
 
 func normalizeDecisionsAttemptResult(spec execution.AttemptSpec, result *execution.AttemptResult) {
-	if result == nil || (spec.ClientProtocol != protocol.Decisions && spec.ClientProtocol != protocol.GeminiDecisions) {
+	if result == nil || (spec.ClientProtocol != protocol.Decisions &&
+		spec.ClientProtocol != protocol.GeminiDecisions &&
+		spec.ClientProtocol != protocol.OpenAIDecisions) {
 		return
 	}
 	if result.Error != nil {

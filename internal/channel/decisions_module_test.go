@@ -85,3 +85,52 @@ func TestGeminiDecisionsNativeRouteIsLimitedToGemini(t *testing.T) {
 		t.Fatal("gemini accepted decisions_create")
 	}
 }
+
+func TestOpenAIDecisionsRouteIsLimitedToSupportedChannels(t *testing.T) {
+	registry := NewRegistry()
+	for _, descriptor := range registry.List() {
+		definition, ok := registry.lookup(descriptor.ID)
+		if !ok {
+			t.Fatalf("lookup(%q) missing", descriptor.ID)
+		}
+		for _, operation := range []execution.Operation{execution.OperationDecisionsCreate, execution.OperationProbe} {
+			mode, ok := definition.modes[protocol.OpenAIDecisions][operation]
+			switch descriptor.ID {
+			case OpenAI, OpenAICompatible:
+				if !ok || mode != RouteNative {
+					t.Errorf("%q openai-decisions %q route = %q, %t; want native", descriptor.ID, operation, mode, ok)
+				}
+			case AzureOpenAI:
+				// Azure 与其他路由一致经云 provider 执行，Decisions 与探测均声明为转换路由，
+				// 避免原生探测抢占分组默认验证协议。
+				if !ok || mode != RouteConverted {
+					t.Errorf("%q openai-decisions %q route = %q, %t; want converted", descriptor.ID, operation, mode, ok)
+				}
+			default:
+				if ok {
+					t.Errorf("%q unexpectedly advertises openai-decisions %q route %q", descriptor.ID, operation, mode)
+				}
+			}
+		}
+		if _, ok := definition.modes[protocol.OpenAIDecisions][execution.OperationListModels]; ok {
+			t.Errorf("%q unexpectedly advertises openai-decisions model listing", descriptor.ID)
+		}
+	}
+	for _, operation := range []execution.Operation{execution.OperationDecisionsCreate, execution.OperationProbe} {
+		if !validProtocolOperation(protocol.OpenAIDecisions, operation) {
+			t.Errorf("openai-decisions/%s must be valid", operation)
+		}
+	}
+	for _, operation := range []execution.Operation{
+		execution.OperationChatCompletion,
+		execution.OperationListModels,
+		execution.OperationEmbeddingsCreate,
+	} {
+		if validProtocolOperation(protocol.OpenAIDecisions, operation) {
+			t.Errorf("openai-decisions/%s must be invalid", operation)
+		}
+	}
+	if validProtocolOperation(protocol.OpenAICompletions, execution.OperationDecisionsCreate) {
+		t.Fatal("openai-completions accepted decisions_create")
+	}
+}
