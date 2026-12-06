@@ -44,6 +44,7 @@ func TestFinalRegistryContainsOnlyApprovedChannels(t *testing.T) {
 		Cohere,
 		OpenCodeGo,
 		OpenCodeZen,
+		IteraCompute,
 		Modelflare,
 		Modelink,
 		Fenno,

@@ -41,6 +41,7 @@ func builtInModules() []spec.Module {
 		modules.Cohere(),
 		modules.OpenCodeGo(),
 		modules.OpenCodeZen(),
+		modules.IteraCompute(),
 		modules.Modelflare(),
 		modules.Modelink(),
 		modules.Fenno(),

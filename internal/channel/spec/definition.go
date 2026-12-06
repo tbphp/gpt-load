@@ -50,6 +50,7 @@ const (
 	Cohere           ID = "cohere"
 	OpenCodeGo       ID = "opencode_go"
 	OpenCodeZen      ID = "opencode_zen"
+	IteraCompute     ID = "iteracompute"
 	Modelflare       ID = "modelflare"
 	Modelink         ID = "modelink"
 	Fenno            ID = "fenno"

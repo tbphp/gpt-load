@@ -60,6 +60,7 @@ const (
 	Cohere           = spec.Cohere
 	OpenCodeGo       = spec.OpenCodeGo
 	OpenCodeZen      = spec.OpenCodeZen
+	IteraCompute     = spec.IteraCompute
 	Modelflare       = spec.Modelflare
 	Modelink         = spec.Modelink
 	Fenno            = spec.Fenno
