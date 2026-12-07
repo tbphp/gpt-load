@@ -19,10 +19,10 @@
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",
-    "@lucide/vue": "1.86.0",
-    "@tanstack/vue-query": "5.108.4",
+    "@lucide/vue": "1.88.0",
+    "@tanstack/vue-query": "5.108.6",
     "reka-ui": "2.12.0",
-    "vue": "3.5.46",
+    "vue": "3.5.47",
     "vue-i18n": "11.4.25",
     "vue-router": "5.6.1"
   },
@@ -34,10 +34,10 @@
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
     "eslint-plugin-vue": "10.13.0",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.4.1",
-    "vue-tsc": "3.3.14"
+    "vue-tsc": "3.4.0"
   }
 }
