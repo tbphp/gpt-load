@@ -852,6 +852,8 @@ func TestConvertedResponsesStreamHonorsCancellationAndUpstreamError(t *testing.T
 
 	t.Run("context cancellation", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			// SDK 流式请求带 Connection: close 时，net/http 只在请求体读完后才检测客户端断开。
+			_, _ = io.Copy(io.Discard, request.Body)
 			writer.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(writer, "event: response.created\n"+
 				"data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":123,\"status\":\"in_progress\",\"model\":\"gpt-upstream\",\"output\":[]}}\n\n")

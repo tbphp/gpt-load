@@ -8,12 +8,12 @@ import "github.com/router-for-me/CLIProxyAPI/v8/gptload-embedded/modelcatalog"
 const (
 	// Codex 的执行身份与模型模板共用同一份客户端契约。
 	CodexClientVersion       = modelcatalog.ClientVersion
-	ClaudeClientVersion      = "2.1.334"
-	GrokClientVersion        = "1.0.98"
-	AntigravityClientVersion = "2.36.0"
+	ClaudeClientVersion      = "2.1.337"
+	GrokClientVersion        = "1.0.104"
+	AntigravityClientVersion = "2.37.0"
 
 	claudeUserAgent          = "claude-cli/" + ClaudeClientVersion + " (external, cli)"
 	claudeBootstrapUserAgent = "claude-code/" + ClaudeClientVersion
-	// cl 取自 CPA v8.1.11 为 Hub 2.36.0 记录的 changelist，须随版本一起核对。
-	antigravityUserAgent = "antigravity/hub/" + AntigravityClientVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=1031268331)"
+	// cl 取自 CPA v8.1.17 为 Hub 2.37.0 记录的 changelist，须随版本一起核对。
+	antigravityUserAgent = "antigravity/hub/" + AntigravityClientVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"
 )
