@@ -594,7 +594,6 @@ export default {
         resetCreditsCount: '{count} available',
         resetCreditsTooltipTitle: 'Reset credit details',
         resetCreditsTooltipItem: 'Credit {index}: {expires}',
-        resetCreditExpiryRemaining: '{time} ({remaining} left)',
         resetCreditsTooltipNoDetails: 'The upstream did not provide individual expiry details',
         resetCreditsTooltipMore: '{count} more credits have no individual expiry details',
         resetCreditPermanent: 'No expiry',

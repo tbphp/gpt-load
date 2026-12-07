@@ -3,8 +3,8 @@ import CredentialDisplay from '@modern/components/CredentialDisplay.vue'
 import { useLoadingActivity } from '@modern/components/ui/loading'
 import { dateFormatter } from '@modern/components/ui/intl-formatters'
 import { useClock } from '@modern/components/ui/clock'
-import { formatCompactNumber } from '@modern/components/ui/format'
-import { formatRemainingDuration, nearestFutureInstant } from '@shared/remaining-duration'
+import { formatCompactNumber, formatRemainingDuration } from '@modern/components/ui/format'
+import { nearestFutureInstant } from '@shared/nearest-future-instant'
 import { Check, CircleAlert, RefreshCw, Ticket } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -103,12 +103,13 @@ function resetCreditExpiryLabel(expiresAt: number | undefined): string {
   if (!expiresAt) return t('credentialCards.noExpiry')
   const time = credentialTime(expiresAt, locale.value)
   const remaining = expiresAt - now.value
-  return remaining > 0
-    ? t('credentialCards.creditExpiryRemaining', {
-        time,
-        remaining: formatRemainingDuration(remaining, locale.value),
-      })
-    : time
+  if (remaining <= 0) {
+    return `${time} · ${t('credentialCards.creditExpired')}`
+  }
+  return t('credentialCards.creditExpiryRemaining', {
+    time,
+    remaining: formatRemainingDuration(remaining, locale.value),
+  })
 }
 const creditLabel = computed(() => {
   const details = resetCreditExpirations.value.map((expiresAt, index) =>

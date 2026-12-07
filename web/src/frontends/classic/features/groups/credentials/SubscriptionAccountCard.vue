@@ -17,7 +17,7 @@ import {
 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatRemainingDuration, nearestFutureInstant } from '@shared/remaining-duration'
+import { nearestFutureInstant } from '@shared/nearest-future-instant'
 
 import type {
   CredentialItemDto,
@@ -40,8 +40,8 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 import ModelCooldownDetails from '@/components/ui/ModelCooldownDetails.vue'
 import {
   formatEstimatedCost,
-  formatISOInstant,
   formatLocalInstant,
+  formatRelativeInstant,
   formatTokens,
 } from '@/lib/format'
 import { quotaProgressTone } from '@/lib/quota-progress'
@@ -331,14 +331,10 @@ function resetCreditExpiryLabel(expiresAt: number | undefined): string {
     return t('group.credentials.subscription.resetCreditPermanent')
   }
   const time = formatLocalInstant(expiresAt, locale.value)
-  const remaining = expiresAt - nowMs.value
-  if (remaining <= 0) {
+  if (expiresAt <= nowMs.value) {
     return `${time} · ${t('group.credentials.subscription.resetCreditExpired')}`
   }
-  return t('group.credentials.subscription.resetCreditExpiryRemaining', {
-    time,
-    remaining: formatRemainingDuration(remaining, locale.value),
-  })
+  return `${time} · ${formatRelativeInstant(expiresAt, nowMs.value, locale.value)}`
 }
 const resetCreditsTooltip = computed(() => {
   const knownCount = resetCreditExpirations.value.length
@@ -1042,11 +1038,12 @@ function runMenuAction(
           class="subscription-account__credits-expiry"
         >
           {{ t('group.credentials.subscription.nearestResetCredit') }}
-          <AppTooltip :content="formatLocalInstant(nearestResetCreditExpiry, locale)">
-            <time :datetime="formatISOInstant(nearestResetCreditExpiry)" tabindex="0">{{
-              formatRemainingDuration(nearestResetCreditExpiry - nowMs, locale)
-            }}</time>
-          </AppTooltip>
+          <AppRelativeTime
+            :instant="nearestResetCreditExpiry"
+            :locale="locale"
+            :empty-label="t('group.credentials.subscription.unknown')"
+            hint
+          />
         </span>
         <span v-if="creditBalanceLabel" class="subscription-account__credit-balance">
           <span>{{ t('group.credentials.subscription.creditBalance') }}</span>
@@ -1879,12 +1876,6 @@ function runMenuAction(
 .subscription-account__credits > span:first-child,
 .subscription-account__credits-expiry {
   color: var(--color-text-faint);
-}
-.subscription-account__credits-expiry time {
-  cursor: help;
-  text-decoration: underline dotted;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .subscription-account__credits-summary {
   display: inline-flex;

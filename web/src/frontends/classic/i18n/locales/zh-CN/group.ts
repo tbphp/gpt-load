@@ -574,7 +574,6 @@ export default {
         resetCreditsCount: '{count} 张可用',
         resetCreditsTooltipTitle: '重置卡明细',
         resetCreditsTooltipItem: '第 {index} 张：{expires}',
-        resetCreditExpiryRemaining: '{time}（还剩 {remaining}）',
         resetCreditsTooltipNoDetails: '上游未提供每张卡的到期时间',
         resetCreditsTooltipMore: '另有 {count} 张仅提供数量',
         resetCreditPermanent: '永久有效',
