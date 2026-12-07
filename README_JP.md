@@ -147,6 +147,12 @@ SSH やリモートブラウザ経由で操作する場合、ブラウザの `lo
 | Gemini Embeddings       | `POST /v1beta/models/{model}:embedContent` / `:batchEmbedContents` |
 | Gemini Decisions        | `POST /v1beta/decisions`                                           |
 
+### モデルの容量メタデータ
+
+通常の OpenAI 互換 `GET /v1/models` レスポンスには、任意の `context_length`（総コンテキスト長）、`max_input_tokens`（独立した入力上限）、`max_completion_tokens`（出力上限）が含まれます。読み込み済みカタログの正確なチャネルプロバイダーと上流モデルから解決され、エイリアスにも適用されます。モデル一覧の取得時に上流へのリクエストは行いません。
+
+要求元 AccessKey に複数のルートが公開される場合、各フィールドには明示された正の上限の最小値を使用し、候補のいずれかで上限が不明ならそのフィールドを省略します。不明なチャネル・モデル、動的な Auto Models、正確なカタログ対応のないサブスクリプションチャネルの容量は推測しません。カタログの能力値はアカウントの残り割当量や上流制限の実測値を保証しません。Codex 専用の `?client_version=...` カタログと Anthropic/Gemini の一覧は変更しません。
+
 ### 組み込みチャネル
 
 - **公式・クラウド**：OpenAI、Anthropic、Gemini、xAI、Azure OpenAI、AWS Bedrock、Google Vertex AI

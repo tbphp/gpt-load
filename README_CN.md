@@ -147,6 +147,12 @@ Codex、Claude、Antigravity 的 OAuth 客户端使用固定回调端口。Compo
 | Gemini Embeddings       | `POST /v1beta/models/{model}:embedContent` / `:batchEmbedContents` |
 | Gemini Decisions        | `POST /v1beta/decisions`                                           |
 
+### 模型容量元数据
+
+普通 OpenAI 兼容 `GET /v1/models` 响应可包含 `context_length`（总上下文窗口）、`max_input_tokens`（独立输入上限）和 `max_completion_tokens`（输出上限）。这些可选字段根据已加载目录中精确的渠道提供商及上游模型解析，别名同样适用；列出模型时不会发起上游请求。
+
+对于当前 AccessKey 可见的多条路由，每个字段取所有显式已知正数上限的最小值；任一候选路由缺少该上限时，该字段省略。未知渠道或模型、动态 Auto Models，以及没有精确目录映射的订阅渠道不会获得猜测容量。目录能力不保证账号剩余额度，也不代表对上游限制的实时测量。Codex 专用 `?client_version=...` 目录及 Anthropic/Gemini 列表保持不变。
+
 ### 内置渠道
 
 - **官方与云平台**：OpenAI、Anthropic、Gemini、xAI、Azure OpenAI、AWS Bedrock、Google Vertex AI
