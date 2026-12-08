@@ -6,7 +6,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
-	github.com/router-for-me/CLIProxyAPI/v8 v8.1.11
+	github.com/router-for-me/CLIProxyAPI/v8 v8.1.17
 	github.com/sirupsen/logrus v1.10.2
 	github.com/tidwall/gjson v1.20.7
 	github.com/tidwall/sjson v1.2.11

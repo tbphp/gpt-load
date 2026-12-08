@@ -129,7 +129,7 @@ func (executor *antigravityHTTPExecutor) executionBaseURL(apiRoot string) (strin
 
 // antigravityNoSameAuthRetryRules 让 CPA 对会自行同凭据重发的失败立即返回。
 // CPA 8.1.9 起对首段与续写分段的这些失败最多再发 3 次，RequestRetry 管不到；重试与重放安全由
-// GPT-Load 按尝试负责，成功后的下一段续写不受影响。状态集对齐 8.1.11 的
+// GPT-Load 按尝试负责，成功后的下一段续写不受影响。状态集对齐 8.1.17 的
 // shouldAntigravitySameAuthMicroRetry 与 shouldAntigravityContinuationLegRetry，升级 CPA 时需复核。
 // 400 只匹配不完整封包，不影响续写分段的预算耗尽处理。
 var antigravityNoSameAuthRetryRules = []internalconfig.RequestScopedErrorRule{
