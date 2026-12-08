@@ -17,6 +17,7 @@ import {
 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { nearestFutureInstant } from '@shared/nearest-future-instant'
 
 import type {
   CredentialItemDto,
@@ -37,7 +38,12 @@ import OverflowTooltip from '@/components/ui/OverflowTooltip.vue'
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import ModelCooldownDetails from '@/components/ui/ModelCooldownDetails.vue'
-import { formatEstimatedCost, formatLocalInstant, formatTokens } from '@/lib/format'
+import {
+  formatEstimatedCost,
+  formatLocalInstant,
+  formatRelativeInstant,
+  formatTokens,
+} from '@/lib/format'
 import { quotaProgressTone } from '@/lib/quota-progress'
 
 import { presentCredentialFailureCategory } from './credential-failure-presenter'
@@ -294,15 +300,16 @@ const syncExactTimeTooltip = computed(() => {
 const quotaResetPrefix = computed(() => t('group.credentials.subscription.quotaResetPrefix'))
 const quotaResetSuffix = computed(() => t('group.credentials.subscription.quotaResetSuffix'))
 const resetCreditsAvailable = computed(() => snapshot.value?.reset_credits_available ?? 0)
-const resetCredits = computed(() => snapshot.value?.reset_credits ?? [])
-const availableResetCreditDetails = computed(() =>
-  resetCredits.value.slice(0, resetCreditsAvailable.value),
+const resetCreditExpirations = computed(() =>
+  (snapshot.value?.reset_credits ?? [])
+    .slice(0, resetCreditsAvailable.value)
+    .map((credit) => credit.expires_at_ms),
 )
 const hasResetCredits = computed(() => supportsResetCredit.value && resetCreditsAvailable.value > 0)
 type ResetCreditDotTone = 'default' | 'warning' | 'danger'
 const resetCreditDots = computed(() =>
   Array.from({ length: Math.min(resetCreditsAvailable.value, 5) }, (_, index) => {
-    const expiresAtMS = availableResetCreditDetails.value[index]?.expires_at_ms
+    const expiresAtMS = resetCreditExpirations.value[index]
     let tone: ResetCreditDotTone = 'default'
     if (expiresAtMS !== undefined) {
       const remainingMS = expiresAtMS - nowMs.value
@@ -316,38 +323,29 @@ const resetCreditDots = computed(() =>
     return { index, tone }
   }),
 )
-const nearestResetCredit = computed(() =>
-  availableResetCreditDetails.value.reduce<(typeof resetCredits.value)[number] | undefined>(
-    (nearest, credit) => {
-      if (credit.expires_at_ms === undefined || credit.expires_at_ms <= nowMs.value) return nearest
-      return nearest === undefined ||
-        nearest.expires_at_ms === undefined ||
-        credit.expires_at_ms < nearest.expires_at_ms
-        ? credit
-        : nearest
-    },
-    undefined,
-  ),
+const nearestResetCreditExpiry = computed(() =>
+  nearestFutureInstant(resetCreditExpirations.value, nowMs.value),
 )
-function resetCreditExpiryLabel(credit: (typeof resetCredits.value)[number]): string {
-  if (credit.expires_at_ms === undefined) {
+function resetCreditExpiryLabel(expiresAt: number | undefined): string {
+  if (expiresAt === undefined) {
     return t('group.credentials.subscription.resetCreditPermanent')
   }
-  if (credit.expires_at_ms <= nowMs.value) {
-    return t('group.credentials.subscription.resetCreditExpired')
+  const time = formatLocalInstant(expiresAt, locale.value)
+  if (expiresAt <= nowMs.value) {
+    return `${time} · ${t('group.credentials.subscription.resetCreditExpired')}`
   }
-  return formatLocalInstant(credit.expires_at_ms, locale.value)
+  return `${time} · ${formatRelativeInstant(expiresAt, nowMs.value, locale.value)}`
 }
 const resetCreditsTooltip = computed(() => {
-  const lines = availableResetCreditDetails.value.length
-    ? availableResetCreditDetails.value.map((credit, index) =>
+  const knownCount = resetCreditExpirations.value.length
+  const lines = knownCount
+    ? resetCreditExpirations.value.map((expiresAt, index) =>
         t('group.credentials.subscription.resetCreditsTooltipItem', {
           index: index + 1,
-          expires: resetCreditExpiryLabel(credit),
+          expires: resetCreditExpiryLabel(expiresAt),
         }),
       )
     : [t('group.credentials.subscription.resetCreditsTooltipNoDetails')]
-  const knownCount = availableResetCreditDetails.value.length
   if (knownCount < resetCreditsAvailable.value) {
     lines.push(
       t('group.credentials.subscription.resetCreditsTooltipMore', {
@@ -711,7 +709,7 @@ function runMenuAction(
         <SkeletonBlock width="52px" height="14px" />
         <SkeletonBlock width="72px" height="14px" />
         <SkeletonBlock
-          v-if="nearestResetCredit && nearestResetCredit.expires_at_ms !== undefined"
+          v-if="nearestResetCreditExpiry !== undefined"
           class="subscription-account__refresh-skeleton-credits-expiry"
           width="68px"
           height="14px"
@@ -1036,14 +1034,12 @@ function runMenuAction(
           </span>
         </AppTooltip>
         <span
-          v-if="
-            hasResetCredits && nearestResetCredit && nearestResetCredit.expires_at_ms !== undefined
-          "
+          v-if="hasResetCredits && nearestResetCreditExpiry !== undefined"
           class="subscription-account__credits-expiry"
         >
           {{ t('group.credentials.subscription.nearestResetCredit') }}
           <AppRelativeTime
-            :instant="nearestResetCredit.expires_at_ms"
+            :instant="nearestResetCreditExpiry"
             :locale="locale"
             :empty-label="t('group.credentials.subscription.unknown')"
             hint

@@ -2,7 +2,9 @@
 import CredentialDisplay from '@modern/components/CredentialDisplay.vue'
 import { useLoadingActivity } from '@modern/components/ui/loading'
 import { dateFormatter } from '@modern/components/ui/intl-formatters'
-import { formatCompactNumber } from '@modern/components/ui/format'
+import { useClock } from '@modern/components/ui/clock'
+import { formatCompactNumber, formatRemainingDuration } from '@modern/components/ui/format'
+import { nearestFutureInstant } from '@shared/nearest-future-instant'
 import { Check, CircleAlert, RefreshCw, Ticket } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -44,6 +46,7 @@ defineEmits<{
   nameDirty: [value: boolean]
 }>()
 const { t, n, locale } = useI18n()
+const now = useClock()
 const state = computed(() => credentialStatus(props.row))
 const rpmLabel = computed(() =>
   props.row.rpmPeakHour === undefined
@@ -88,16 +91,37 @@ const creditBalanceLabel = computed(() => {
   const balance = Number(credits?.balance)
   return Number.isFinite(balance) && balance > 0 ? n(Math.ceil(balance)) : ''
 })
+const resetCreditsAvailable = computed(() => observation.value?.resetCredits ?? 0)
+const resetCreditExpirations = computed(() =>
+  (observation.value?.creditExpirations ?? []).slice(0, resetCreditsAvailable.value),
+)
+const nearestCreditRemaining = computed(() => {
+  const expiresAt = nearestFutureInstant(resetCreditExpirations.value, now.value)
+  return expiresAt === undefined ? undefined : expiresAt - now.value
+})
+function resetCreditExpiryLabel(expiresAt: number | undefined): string {
+  if (!expiresAt) return t('credentialCards.noExpiry')
+  const time = credentialTime(expiresAt, locale.value)
+  const remaining = expiresAt - now.value
+  if (remaining <= 0) {
+    return `${time} · ${t('credentialCards.creditExpired')}`
+  }
+  return t('credentialCards.creditExpiryRemaining', {
+    time,
+    remaining: formatRemainingDuration(remaining, locale.value),
+  })
+}
 const creditLabel = computed(() => {
-  const expirations = observation.value?.creditExpirations ?? []
-  const available = observation.value?.resetCredits ?? 0
-  const details = expirations.slice(0, available).map((time, index) =>
+  const details = resetCreditExpirations.value.map((expiresAt, index) =>
     t('credentialCards.creditExpiry', {
       index: n(index + 1),
-      time: time ? credentialTime(time, locale.value) : t('credentialCards.noExpiry'),
+      time: resetCreditExpiryLabel(expiresAt),
     }),
   )
-  return [t('credentialCards.resetCredits', { count: n(available) }), ...details].join('\n')
+  return [
+    t('credentialCards.resetCredits', { count: n(resetCreditsAvailable.value) }),
+    ...details,
+  ].join('\n')
 })
 const syncLabel = computed(() =>
   props.syncSucceeded
@@ -291,21 +315,33 @@ useLoadingActivity(() => Boolean(props.pending))
           </span>
         </AppTooltip>
       </div>
+      <AppBadge
+        v-if="channel?.resetCredit && nearestCreditRemaining !== undefined"
+        :tone="nearestCreditRemaining <= 48 * 60 * 60 * 1000 ? 'warning' : 'neutral'"
+        variant="plain"
+        size="xs"
+      >
+        {{
+          t('credentialCards.nearestExpiry', {
+            time: formatRemainingDuration(nearestCreditRemaining, locale),
+          })
+        }}
+      </AppBadge>
       <div class="modern-subscription-card-actions">
-        <AppTooltip v-if="channel?.resetCredit && observation?.resetCredits" :label="creditLabel">
+        <AppTooltip v-if="channel?.resetCredit && resetCreditsAvailable" :label="creditLabel">
           <AppButton
             class="modern-subscription-card-reset"
             :icon="Ticket"
             variant="outline"
             size="xxs"
-            :aria-label="`${t('credentialCards.useReset')} · ${t('credentialCards.resetCreditsShort', { count: n(observation.resetCredits) })}`"
+            :aria-label="`${t('credentialCards.useReset')} · ${t('credentialCards.resetCreditsShort', { count: n(resetCreditsAvailable) })}`"
             :loading="pendingAction === 'reset'"
             :disabled="disabled || !row.enabled || row.authState !== 'ready'"
             @click="$emit('action', 'reset')"
           >
             {{ t('credentialCards.resetAction') }}
             <span class="modern-subscription-card-reset-count" aria-hidden="true">{{
-              n(observation.resetCredits)
+              n(resetCreditsAvailable)
             }}</span>
           </AppButton>
         </AppTooltip>
