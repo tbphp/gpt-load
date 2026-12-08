@@ -818,6 +818,7 @@ func mapSystemAndGroups(
 			Enabled:            row.Enabled,
 		}
 		if row.ProxyConfig != nil {
+			group.ProxyPoolConfigured = true
 			proxy, err := decodePersistedProxy(*row.ProxyConfig, encryptionService)
 			if err != nil {
 				return state.CompileInput{}, fmt.Errorf("decode group %d proxy config: %w", row.ID, err)

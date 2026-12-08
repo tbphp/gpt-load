@@ -46,21 +46,22 @@ type CompileInput struct {
 }
 
 type GroupConfig struct {
-	Priority           int32
-	PriceMultiplier    *pricing.PriceMultiplier
-	ID                 uint
-	Name               string
-	ChannelID          channel.ID
-	ConnectionType     string
-	Params             json.RawMessage
-	ValidationProtocol protocol.Protocol
-	ValidationModel    string
-	Models             []ModelConfig
-	Settings           config.Settings
-	WeightManual       *int
-	Enabled            bool
-	Proxy              *outboundproxy.Config
-	ProxyPool          []outboundproxy.Config
+	Priority            int32
+	PriceMultiplier     *pricing.PriceMultiplier
+	ID                  uint
+	Name                string
+	ChannelID           channel.ID
+	ConnectionType      string
+	Params              json.RawMessage
+	ValidationProtocol  protocol.Protocol
+	ValidationModel     string
+	Models              []ModelConfig
+	Settings            config.Settings
+	WeightManual        *int
+	Enabled             bool
+	Proxy               *outboundproxy.Config
+	ProxyPool           []outboundproxy.Config
+	ProxyPoolConfigured bool
 }
 
 // CredentialConfig contains only non-secret credential metadata required to
@@ -361,12 +362,16 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 		if err != nil {
 			return nil, fmt.Errorf("compile group %d settings: %w", group.ID, err)
 		}
-		groupProxy, err := outboundproxy.Resolve(nil, group.Proxy, input.GlobalProxy, input.EnvironmentProxy)
+		groupProxyConfig := group.Proxy
+		if group.ProxyPoolConfigured && groupProxyConfig == nil {
+			groupProxyConfig = &outboundproxy.Config{Mode: outboundproxy.ModeDirect}
+		}
+		groupProxy, err := outboundproxy.Resolve(nil, groupProxyConfig, input.GlobalProxy, input.EnvironmentProxy)
 		if err != nil {
 			return nil, fmt.Errorf("compile group %d proxy: %w", group.ID, err)
 		}
 		proxyPool := group.ProxyPool
-		if len(proxyPool) == 0 && group.Proxy == nil && len(input.GlobalProxyPool) > 0 {
+		if len(proxyPool) == 0 && group.Proxy == nil && !group.ProxyPoolConfigured && len(input.GlobalProxyPool) > 0 {
 			proxyPool = input.GlobalProxyPool
 		}
 		proxyEntries := make([]outboundproxy.Effective, 0, len(proxyPool))

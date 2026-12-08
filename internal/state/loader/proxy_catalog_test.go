@@ -50,6 +50,15 @@ func TestGroupProxyPoolManagedReferencesCompileAndRoundRobin(t *testing.T) {
 	}
 	group := models.Group{Name: "pooled", ChannelID: string(channel.OpenAI), Params: models.JSON("{}"), Models: models.JSON("[]"), Overrides: models.JSON("{}"), ProxyConfig: &ciphertext, Enabled: true}
 	mustCreate(t, db, &group)
+	globalDirect, err := outboundproxy.Encode(outboundproxy.Config{Mode: outboundproxy.ModeDirect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	globalCiphertext, err := crypto.Encrypt(globalDirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, db, &models.SystemSetting{Key: outboundproxy.SystemSettingKey, Value: globalCiphertext})
 
 	input, err := loader.BuildCompileInputWithProxy(t.Context(), db, crypto, nil, channel.NewRegistry())
 	if err != nil {
@@ -61,7 +70,7 @@ func TestGroupProxyPoolManagedReferencesCompileAndRoundRobin(t *testing.T) {
 	}
 	selector := snapshot.Groups[group.ID].ProxySelector
 	if selector == nil || selector.Len() != 3 {
-		t.Fatalf("proxy selector = %#v", selector)
+		t.Fatalf("group proxy selector = %#v", selector)
 	}
 	for index, want := range []string{"http://first.example:8080", "http://second.example:8080", "http://third.example:8080", "http://first.example:8080"} {
 		got, ok := selector.Next()
