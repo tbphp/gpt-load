@@ -58,6 +58,13 @@ func buildProxyCatalog(rows []models.Proxy, crypto encryption.Service) (ProxyCat
 		if err != nil || config.Mode != outboundproxy.ModeCustom || config.ProxyID != 0 {
 			return nil, fmt.Errorf("invalid managed proxy %d", row.ID)
 		}
+		// A short-lived pool implementation could accidentally persist the
+		// pool reference itself as a managed proxy row. Keep it readable long
+		// enough for the startup migration below to restore its owners.
+		if len(config.ProxyIDs) > 0 {
+			result[row.ID] = ManagedProxy{Row: row, Config: config, RuntimeFingerprint: crypto.Hash(plaintext)}
+			continue
+		}
 		identity, err := outboundproxy.CanonicalConnection(config)
 		if err != nil {
 			return nil, fmt.Errorf("invalid managed proxy identity")
@@ -136,6 +143,33 @@ func MigrateLegacyProxyOverrides(ctx context.Context, db *gorm.DB, crypto encryp
 		if err != nil {
 			return err
 		}
+		// Older pool builds could wrap a pool reference in a generated managed
+		// proxy row. Restore those references before removing the invalid
+		// intermediate row so a restart does not leave an unnamed proxy behind.
+		poolRows := make(map[uint]string)
+		var invalidPoolIDs []uint
+		for id, entry := range catalog {
+			if strings.TrimSpace(entry.Row.Name) == "" && entry.Config.URL == "" && len(entry.Config.ProxyIDs) > 0 {
+				poolRows[id] = entry.Row.Config
+				invalidPoolIDs = append(invalidPoolIDs, id)
+			}
+		}
+		repairPoolReference := func(ciphertext string) (string, bool, error) {
+			plaintext, err := crypto.Decrypt(ciphertext)
+			if err != nil {
+				return "", false, fmt.Errorf("decrypt proxy reference")
+			}
+			config, err := outboundproxy.Decode(plaintext)
+			plaintext = ""
+			if err != nil {
+				return "", false, fmt.Errorf("decode proxy reference")
+			}
+			replacement, ok := poolRows[config.ProxyID]
+			if config.Mode != outboundproxy.ModeCustom || len(config.ProxyIDs) > 0 || !ok {
+				return ciphertext, false, nil
+			}
+			return replacement, true, nil
+		}
 		byFingerprint := make(map[string]uint, len(catalog))
 		for id, value := range catalog {
 			byFingerprint[value.Row.Fingerprint] = id
@@ -149,7 +183,9 @@ func MigrateLegacyProxyOverrides(ctx context.Context, db *gorm.DB, crypto encryp
 			if err != nil {
 				return "", false, fmt.Errorf("decode legacy proxy")
 			}
-			if config.Mode != outboundproxy.ModeCustom || config.ProxyID != 0 {
+			// Pool references are already complete managed references. They must
+			// never be treated as legacy URL configurations.
+			if config.Mode != outboundproxy.ModeCustom || config.ProxyID != 0 || len(config.ProxyIDs) > 0 {
 				return ciphertext, false, nil
 			}
 			identity, err := outboundproxy.CanonicalConnection(config)
@@ -187,6 +223,14 @@ func MigrateLegacyProxyOverrides(ctx context.Context, db *gorm.DB, crypto encryp
 			return err
 		}
 		for _, row := range settings {
+			if value, repaired, err := repairPoolReference(row.Value); err != nil {
+				return err
+			} else if repaired {
+				row.Value = value
+				if err := tx.Model(&models.SystemSetting{}).Where("key = ?", row.Key).Update("value", value).Error; err != nil {
+					return err
+				}
+			}
 			value, changed, err := convert(row.Value)
 			if err != nil {
 				return err
@@ -206,6 +250,14 @@ func MigrateLegacyProxyOverrides(ctx context.Context, db *gorm.DB, crypto encryp
 				return err
 			}
 			for _, row := range rows {
+				if value, repaired, err := repairPoolReference(row.ProxyConfig); err != nil {
+					return err
+				} else if repaired {
+					row.ProxyConfig = value
+					if err := tx.Table(table).Where("id = ?", row.ID).Update("proxy_config", value).Error; err != nil {
+						return err
+					}
+				}
 				value, changed, err := convert(row.ProxyConfig)
 				if err != nil {
 					return err
@@ -215,6 +267,11 @@ func MigrateLegacyProxyOverrides(ctx context.Context, db *gorm.DB, crypto encryp
 						return err
 					}
 				}
+			}
+		}
+		if len(invalidPoolIDs) > 0 {
+			if err := tx.Where("id IN ?", invalidPoolIDs).Delete(&models.Proxy{}).Error; err != nil {
+				return err
 			}
 		}
 		return nil

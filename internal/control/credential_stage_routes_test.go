@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -127,7 +128,7 @@ func TestCredentialStageRoutesUseExistingGroupProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 		network, err := fixture.service.credentialStageNetworkContext(t.Context(), row)
-		if err != nil || network.Proxy.Config != proxy || network.Proxy.Source != outboundproxy.SourceGroup {
+		if err != nil || !reflect.DeepEqual(network.Proxy.Config, proxy) || network.Proxy.Source != outboundproxy.SourceGroup {
 			t.Fatalf("stage network = %#v, %v", network, err)
 		}
 	}

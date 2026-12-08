@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -289,7 +290,7 @@ func TestCredentialImportBatchUsesGroupNetworkAndRequiresManagementAuth(t *testi
 		t.Fatal(err)
 	}
 	network, err := fixture.service.credentialStageNetworkContext(t.Context(), row)
-	if err != nil || network.Proxy.Config != proxy || network.Proxy.Source != outboundproxy.SourceGroup {
+	if err != nil || !reflect.DeepEqual(network.Proxy.Config, proxy) || network.Proxy.Source != outboundproxy.SourceGroup {
 		t.Fatalf("stage network/error = %#v/%v", network, err)
 	}
 	initControlI18n(t)

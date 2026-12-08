@@ -238,3 +238,79 @@ func TestLoaderMigratesAndDeduplicatesLegacyProxyOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestLoaderRepairsAccidentalUnnamedPoolProxy(t *testing.T) {
+	db := openMigratedDatabase(t)
+	crypto, err := encryption.NewService("unnamed-pool-repair-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypt := func(config outboundproxy.Config) string {
+		t.Helper()
+		raw, encodeErr := outboundproxy.Encode(config)
+		if encodeErr != nil {
+			t.Fatal(encodeErr)
+		}
+		ciphertext, encryptErr := crypto.Encrypt(raw)
+		if encryptErr != nil {
+			t.Fatal(encryptErr)
+		}
+		return ciphertext
+	}
+	first := models.Proxy{Name: "first", Config: encrypt(outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "http://first.example:8080"}), Enabled: true}
+	second := models.Proxy{Name: "second", Config: encrypt(outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: "http://second.example:8080"}), Enabled: true}
+	for _, proxy := range []*models.Proxy{&first, &second} {
+		plaintext, decryptErr := crypto.Decrypt(proxy.Config)
+		if decryptErr != nil {
+			t.Fatal(decryptErr)
+		}
+		identity, canonicalErr := outboundproxy.CanonicalConnection(mustDecodeProxy(t, plaintext))
+		if canonicalErr != nil {
+			t.Fatal(canonicalErr)
+		}
+		canonical, encodeErr := outboundproxy.Encode(identity)
+		if encodeErr != nil {
+			t.Fatal(encodeErr)
+		}
+		proxy.Fingerprint = crypto.Hash(canonical)
+		mustCreate(t, db, proxy)
+	}
+	poolConfig := outboundproxy.Config{Mode: outboundproxy.ModeCustom, ProxyIDs: []uint{first.ID, second.ID}, Strategy: outboundproxy.StrategyRoundRobin}
+	badProxy := models.Proxy{Name: "", Config: encrypt(poolConfig), Fingerprint: "legacy-pool-wrapper", Enabled: true}
+	mustCreate(t, db, &badProxy)
+	groupProxy := encrypt(outboundproxy.Config{Mode: outboundproxy.ModeCustom, ProxyID: badProxy.ID})
+	group := models.Group{Name: "pool owner", ChannelID: string(channel.OpenAI), Params: models.JSON(`{}`), Models: models.JSON(`[]`), Overrides: models.JSON(`{}`), ProxyConfig: &groupProxy, Enabled: true}
+	mustCreate(t, db, &group)
+
+	if err := loader.MigrateLegacyProxyOverrides(t.Context(), db, crypto); err != nil {
+		t.Fatal(err)
+	}
+	var stored models.Group
+	if err := db.Take(&stored, group.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	plaintext, err := crypto.Decrypt(*stored.ProxyConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := outboundproxy.Decode(plaintext)
+	if err != nil || len(repaired.ProxyIDs) != 2 || repaired.ProxyIDs[0] != first.ID || repaired.ProxyIDs[1] != second.ID {
+		t.Fatalf("repaired group proxy = %#v, err=%v", repaired, err)
+	}
+	var count int64
+	if err := db.Model(&models.Proxy{}).Where("id = ?", badProxy.ID).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatal("accidental unnamed pool proxy was not removed")
+	}
+}
+
+func mustDecodeProxy(t *testing.T, raw string) outboundproxy.Config {
+	t.Helper()
+	config, err := outboundproxy.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
+}

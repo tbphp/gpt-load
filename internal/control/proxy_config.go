@@ -321,14 +321,6 @@ func (s *Service) resolveGroupProxy(
 	if err != nil {
 		return nil, outboundproxy.Effective{}, err
 	}
-	if resolved != nil && len(resolved.ProxyIDs) > 0 {
-		catalog, catalogErr := stateloader.LoadProxyCatalog(ctx, db, s.encryption)
-		if catalogErr != nil {
-			return nil, outboundproxy.Effective{}, app_errors.ErrInternalServer
-		}
-		first := catalog[resolved.ProxyIDs[0]]
-		resolved = &first.Config
-	}
 	effective, err := outboundproxy.Resolve(nil, resolved, global, s.environmentProxy)
 	if err != nil {
 		return nil, outboundproxy.Effective{}, app_errors.ErrInternalServer
@@ -393,7 +385,7 @@ func (s *Service) credentialProxyViews(
 }
 
 func (s *Service) resolveManagedProxy(ctx context.Context, db *gorm.DB, config *outboundproxy.Config) (*outboundproxy.Config, error) {
-	if config == nil || config.ProxyID == 0 {
+	if config == nil || (config.ProxyID == 0 && len(config.ProxyIDs) == 0) {
 		return config, nil
 	}
 	catalog, err := stateloader.LoadProxyCatalog(ctx, db, s.encryption)

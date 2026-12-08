@@ -29,6 +29,7 @@ export type ProxyEffectiveSource = 'credential' | 'group' | 'global' | 'environm
 
 export interface ProxyViewDto {
   proxy_id?: number
+  proxy_ids?: number[]
   proxy_name?: string
   reference_state?: string
   configured_mode: ProxyConfiguredMode

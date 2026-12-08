@@ -140,7 +140,7 @@ func TestDiscoverModelsAppliesRequestedProxyToReadySubscriptionStage(t *testing.
 	assertDiscoveryNetwork := func(ctx context.Context) {
 		t.Helper()
 		network, ok := subscriptionruntime.NetworkFromContext(ctx)
-		if !ok || network.Proxy.Config != discoveryProxy || network.Proxy.Source != outboundproxy.SourceGroup {
+		if !ok || !reflect.DeepEqual(network.Proxy.Config, discoveryProxy) || network.Proxy.Source != outboundproxy.SourceGroup {
 			t.Fatalf("subscription discovery network = %#v, %t", network, ok)
 		}
 	}
@@ -179,7 +179,7 @@ func TestDiscoverModelsAppliesRequestedProxyToReadySubscriptionStage(t *testing.
 		t.Fatal(err)
 	}
 	stageNetwork, err := fixture.service.credentialStageNetworkContext(t.Context(), row)
-	if err != nil || stageNetwork.Proxy.Config != stageProxy {
+	if err != nil || !reflect.DeepEqual(stageNetwork.Proxy.Config, stageProxy) {
 		t.Fatalf("stage network after discovery = %#v, %v", stageNetwork, err)
 	}
 }
