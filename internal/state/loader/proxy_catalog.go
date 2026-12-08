@@ -98,6 +98,16 @@ func (catalog ProxyCatalog) Resolve(config *outboundproxy.Config) *outboundproxy
 	return &value
 }
 
+// ResolveEndpoint expands a managed reference into a standalone runtime URL.
+// Proxy IDs are catalog references and must not escape into data-plane config.
+func (catalog ProxyCatalog) ResolveEndpoint(id uint) (outboundproxy.Config, bool) {
+	entry, exists := catalog[id]
+	if !exists || !entry.Row.Enabled {
+		return outboundproxy.Config{}, false
+	}
+	return entry.Config, true
+}
+
 func (catalog ProxyCatalog) Annotate(view outboundproxy.View, configured *outboundproxy.Config) outboundproxy.View {
 	if configured == nil || configured.ProxyID == 0 {
 		return view

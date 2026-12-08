@@ -815,8 +815,9 @@ func mapSystemAndGroups(
 				resolved := proxyCatalog.Resolve(proxy)
 				if resolved != nil {
 					for _, id := range resolved.ProxyIDs {
-						entry := proxyCatalog[id]
-						group.ProxyPool = append(group.ProxyPool, entry.Config)
+						if endpoint, ok := proxyCatalog.ResolveEndpoint(id); ok {
+							group.ProxyPool = append(group.ProxyPool, endpoint)
+						}
 					}
 				}
 			} else {
