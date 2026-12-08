@@ -43,10 +43,10 @@ import (
 )
 
 func TestSystemOutboundProxyProviderUsesEnvironmentAndLatestGlobalSnapshot(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://environment-proxy.example.com:8080")
 	t.Setenv("https_proxy", "")
-	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "http://environment-proxy.example.com:8080")
+	t.Setenv("HTTP_PROXY", "")
 
 	manager := state.NewManager()
 	provider := newSystemOutboundProxyProvider(manager)
@@ -65,7 +65,9 @@ func TestSystemOutboundProxyProviderUsesEnvironmentAndLatestGlobalSnapshot(t *te
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := provider(); got.Config != custom || got.Source != outboundproxy.SourceGlobal {
+	if got := provider(); got.Config.Mode != custom.Mode || got.Config.URL != custom.URL ||
+		got.Config.ProxyID != custom.ProxyID || len(got.Config.ProxyIDs) != len(custom.ProxyIDs) ||
+		got.Config.Strategy != custom.Strategy || got.Source != outboundproxy.SourceGlobal {
 		t.Fatalf("custom global proxy = %#v", got)
 	}
 

@@ -757,7 +757,18 @@ func mapSystemAndGroups(
 			if err != nil {
 				return state.CompileInput{}, fmt.Errorf("decode global proxy config: %w", err)
 			}
-			input.GlobalProxy = proxyCatalog.Resolve(config)
+			if config != nil && len(config.ProxyIDs) > 0 {
+				resolved := proxyCatalog.Resolve(config)
+				if resolved != nil {
+					for _, id := range resolved.ProxyIDs {
+						if endpoint, ok := proxyCatalog.ResolveEndpoint(id); ok {
+							input.GlobalProxyPool = append(input.GlobalProxyPool, endpoint)
+						}
+					}
+				}
+			} else {
+				input.GlobalProxy = proxyCatalog.Resolve(config)
+			}
 			continue
 		}
 		if isIgnoredSystemSetting(row.Key) {

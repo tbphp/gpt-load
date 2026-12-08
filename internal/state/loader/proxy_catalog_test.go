@@ -18,7 +18,7 @@ func TestGroupProxyPoolManagedReferencesCompileAndRoundRobin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []uint
-	for _, endpoint := range []string{"http://first.example:8080", "http://second.example:8080"} {
+	for _, endpoint := range []string{"http://first.example:8080", "http://second.example:8080", "http://third.example:8080"} {
 		config := outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: endpoint}
 		raw, err := outboundproxy.Encode(config)
 		if err != nil {
@@ -60,10 +60,71 @@ func TestGroupProxyPoolManagedReferencesCompileAndRoundRobin(t *testing.T) {
 		t.Fatalf("compile proxy pool: %v", err)
 	}
 	selector := snapshot.Groups[group.ID].ProxySelector
-	if selector == nil || selector.Len() != 2 {
+	if selector == nil || selector.Len() != 3 {
 		t.Fatalf("proxy selector = %#v", selector)
 	}
-	for index, want := range []string{"http://first.example:8080", "http://second.example:8080", "http://first.example:8080"} {
+	for index, want := range []string{"http://first.example:8080", "http://second.example:8080", "http://third.example:8080", "http://first.example:8080"} {
+		got, ok := selector.Next()
+		if !ok || got.Config.URL != want || got.Config.ProxyID != 0 {
+			t.Fatalf("selection %d = %#v, %v; want standalone endpoint %q", index, got, ok, want)
+		}
+	}
+}
+
+func TestGlobalProxyPoolManagedReferencesCompileAndInherit(t *testing.T) {
+	db := openMigratedDatabase(t)
+	crypto, err := encryption.NewService("global-managed-proxy-pool-loader-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []uint
+	for _, endpoint := range []string{"http://global-first.example:8080", "http://global-second.example:8080", "http://global-third.example:8080"} {
+		config := outboundproxy.Config{Mode: outboundproxy.ModeCustom, URL: endpoint}
+		raw, err := outboundproxy.Encode(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		identity, err := outboundproxy.CanonicalConnection(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canonical, err := outboundproxy.Encode(identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ciphertext, err := crypto.Encrypt(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxy := models.Proxy{Name: endpoint, Config: ciphertext, Fingerprint: crypto.Hash(canonical), Enabled: true}
+		mustCreate(t, db, &proxy)
+		ids = append(ids, proxy.ID)
+	}
+	reference, err := outboundproxy.Encode(outboundproxy.Config{Mode: outboundproxy.ModeCustom, ProxyIDs: ids, Strategy: outboundproxy.StrategyRoundRobin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, err := crypto.Encrypt(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, db, &models.SystemSetting{Key: outboundproxy.SystemSettingKey, Value: ciphertext})
+	group := models.Group{Name: "inherits global pool", ChannelID: string(channel.OpenAI), Params: models.JSON("{}"), Models: models.JSON("[]"), Overrides: models.JSON("{}"), Enabled: true}
+	mustCreate(t, db, &group)
+
+	input, err := loader.BuildCompileInputWithProxy(t.Context(), db, crypto, nil, channel.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := state.Compile(input)
+	if err != nil {
+		t.Fatalf("compile inherited global proxy pool: %v", err)
+	}
+	selector := snapshot.Groups[group.ID].ProxySelector
+	if selector == nil || selector.Len() != 3 {
+		t.Fatalf("inherited proxy selector = %#v", selector)
+	}
+	for index, want := range []string{"http://global-first.example:8080", "http://global-second.example:8080", "http://global-third.example:8080", "http://global-first.example:8080"} {
 		got, ok := selector.Next()
 		if !ok || got.Config.URL != want || got.Config.ProxyID != 0 {
 			t.Fatalf("selection %d = %#v, %v; want standalone endpoint %q", index, got, ok, want)

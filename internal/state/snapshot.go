@@ -41,6 +41,7 @@ type CompileInput struct {
 	AccessKeys           []AccessKeyConfig
 	ClientModelOverrides map[string]catalog.ClientModelOverrides
 	GlobalProxy          *outboundproxy.Config
+	GlobalProxyPool      []outboundproxy.Config
 	EnvironmentProxy     *outboundproxy.Config
 }
 
@@ -364,8 +365,12 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 		if err != nil {
 			return nil, fmt.Errorf("compile group %d proxy: %w", group.ID, err)
 		}
-		proxyEntries := make([]outboundproxy.Effective, 0, len(group.ProxyPool))
-		for _, proxyConfig := range group.ProxyPool {
+		proxyPool := group.ProxyPool
+		if len(proxyPool) == 0 && group.Proxy == nil && len(input.GlobalProxyPool) > 0 {
+			proxyPool = input.GlobalProxyPool
+		}
+		proxyEntries := make([]outboundproxy.Effective, 0, len(proxyPool))
+		for _, proxyConfig := range proxyPool {
 			effective, resolveErr := outboundproxy.Resolve(&proxyConfig, nil, nil, nil)
 			if resolveErr != nil {
 				return nil, fmt.Errorf("compile group %d proxy pool: %w", group.ID, resolveErr)

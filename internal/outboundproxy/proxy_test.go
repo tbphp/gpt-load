@@ -212,7 +212,8 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Decode() error = %v", err)
 	}
-	if got != want {
+	if got.Mode != want.Mode || got.URL != want.URL || got.ProxyID != want.ProxyID ||
+		len(got.ProxyIDs) != len(want.ProxyIDs) || got.Strategy != want.Strategy {
 		t.Fatalf("Decode() = %#v, want %#v", got, want)
 	}
 }

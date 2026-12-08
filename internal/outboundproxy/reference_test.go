@@ -25,7 +25,8 @@ func TestProxyCanonicalIdentityNormalizesHostAndDefaultPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if left != right {
+	if left.Mode != right.Mode || left.URL != right.URL || left.ProxyID != right.ProxyID ||
+		len(left.ProxyIDs) != len(right.ProxyIDs) || left.Strategy != right.Strategy {
 		t.Fatalf("equivalent endpoints were not normalized: %#v / %#v", left, right)
 	}
 }
