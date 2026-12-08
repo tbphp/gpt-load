@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ExternalLink, X } from '@lucide/vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useApiClient } from '@shared/http/client-context'
 import { listProxies, proxyOptionLabel } from '@shared/proxies/api'
@@ -13,6 +13,20 @@ const client = useApiClient()
 const adding = ref(false)
 const selection = ref('')
 const labels = ref(new Map<string, string>())
+const select = ref<InstanceType<typeof AppSearchSelect>>()
+defineExpose({ focus: () => select.value?.focus() })
+async function loadLabels(ids: string[]) {
+  if (!ids.length) return
+  try {
+    const result = await listProxies(client, { state: 'all', page_size: 1 }, undefined, true)
+    for (const proxy of result.items) {
+      const id = String(proxy.id)
+      if (ids.includes(id)) labels.value.set(id, proxyOptionLabel(proxy))
+    }
+  } catch {
+    // Keep saved IDs visible if proxy metadata cannot be loaded.
+  }
+}
 async function loadOptions(q: string, signal: AbortSignal) {
   const result = await listProxies(client, { q, state: 'enabled', page_size: 100 }, signal)
   return result.items.filter((proxy) => !model.value.includes(String(proxy.id))).map((proxy) => {
@@ -26,6 +40,12 @@ function add(id = selection.value) {
   model.value = [...model.value, id]
   selection.value = ''
 }
+watch(model, (ids) => { void loadLabels(ids) }, { immediate: true })
+function saved(proxy: import('@shared/proxies/api').ProxyItem) {
+  labels.value.set(String(proxy.id), proxyOptionLabel(proxy))
+  add(String(proxy.id))
+  adding.value = false
+}
 </script>
 <template>
   <div class="modern-proxy-pool">
@@ -36,11 +56,12 @@ function add(id = selection.value) {
       </li>
     </ul>
     <div class="modern-proxy-pool-actions">
-      <AppSearchSelect v-model="selection" :label="t('proxies.select')" :placeholder="t('proxies.selectHelp')" :load-options="loadOptions" :disabled="props.disabled" :error="error" />
-      <AppButton :disabled="props.disabled || !selection" @click="add()">{{ t('ui.add') }}</AppButton>
+      <AppSearchSelect ref="select" v-model="selection" :label="t('proxies.select')" :placeholder="t('proxies.selectHelp')" :load-options="loadOptions" :disabled="props.disabled" :error="error" />
+      <AppButton :disabled="props.disabled || !selection" @click="add()">{{ t('proxies.addToPool') }}</AppButton>
+      <AppButton :disabled="props.disabled" @click="adding = true">{{ t('proxies.new') }}</AppButton>
       <AppButton as-child variant="ghost"><a href="/proxies" target="_blank" rel="noopener">{{ t('proxies.manage') }}<AppIcon :icon="ExternalLink" size="sm" /></a></AppButton>
     </div>
-    <ProxyEditor v-if="adding" @close="adding = false" @saved="(proxy) => { labels.set(String(proxy.id), proxyOptionLabel(proxy)); add(String(proxy.id)); adding = false }" />
+    <ProxyEditor v-if="adding" @close="adding = false" @saved="saved" />
   </div>
 </template>
 <style scoped>
