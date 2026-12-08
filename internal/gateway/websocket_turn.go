@@ -495,7 +495,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			}
 			return
 		}
-		proxy, fingerprint, err := resolveAttemptProxy(h.encryption, selection.Group.Proxy, ref)
+		proxy, fingerprint, err := resolveAttemptProxy(h.encryption, selection.Group.Proxy, ref, selection.Group.ProxySelector)
 		if err != nil {
 			code, summary, scope := "group_proxy_prepare_failed", "Group proxy configuration could not be prepared.", execution.ErrorScopeGroup
 			if ref.EncryptedProxy != "" || ref.ProxyFingerprint != "" {

@@ -280,7 +280,7 @@ func (handler *Handler) createCodexLive(c *gin.Context, request *dataPlaneReques
 			failed(reasonConfigurationChanged)
 			return
 		}
-		proxy, fingerprint, err := resolveAttemptProxy(handler.encryption, selection.Group.Proxy, ref)
+		proxy, fingerprint, err := resolveAttemptProxy(handler.encryption, selection.Group.Proxy, ref, selection.Group.ProxySelector)
 		if err != nil {
 			failed(reasonConfigurationChanged)
 			return

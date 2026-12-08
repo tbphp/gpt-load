@@ -42,7 +42,7 @@ import {
 import { useApiClient } from '@shared/http/client-context'
 import { groupConnectionParams, validBaseURL } from './group-create-rules'
 import { validProxySelection } from '@shared/proxies/api'
-import ProxySelect from '../proxies/ProxySelect.vue'
+import ProxyPoolSelect from '../proxies/ProxyPoolSelect.vue'
 import GroupChannelSelect from './GroupChannelSelect.vue'
 import GroupBaseURLField from './GroupBaseURLField.vue'
 import GroupWorkspacePanel from './GroupWorkspacePanel.vue'
@@ -75,6 +75,7 @@ const liveOptions = computed(() => [
 ])
 const proxyMode = ref('inherit')
 const proxyID = ref('')
+const proxyIDs = ref<string[]>([])
 const headersMode = ref('inherit')
 const headers = ref<{ key: number; name: string; value: string; action: 'set' | 'default' }[]>([])
 const removeHeaders = ref('')
@@ -101,6 +102,7 @@ function snapshot(): string {
     liveMode.value,
     proxyMode.value,
     proxyID.value,
+    proxyIDs.value,
     headersMode.value,
     headers.value,
     removeHeaders.value,
@@ -140,6 +142,11 @@ watch(
     proxyMode.value = data.proxy.mode
     // 未改选时保留原关联，包括暂时停用或已删除的代理引用。
     proxyID.value = ''
+    proxyIDs.value = []
+    if (data.proxy.mode === 'custom') {
+      const ids = data.proxy.ids.length ? data.proxy.ids : data.proxy.id ? [data.proxy.id] : []
+      proxyIDs.value = ids.map(String)
+    }
     headersMode.value = data.overrides.header_rules === undefined ? 'inherit' : 'override'
     const value = data.overrides.header_rules ?? data.effective.header_rules
     headers.value = [
@@ -215,13 +222,13 @@ function numberInvalid(key: RuntimeNumber): boolean {
 const proxyChanged = computed(
   () =>
     proxyMode.value !== saved.value?.proxy.mode ||
-    (Boolean(proxyID.value) && Number(proxyID.value) !== saved.value?.proxy.id),
+    (proxyIDs.value.length > 0 && JSON.stringify(proxyIDs.value.map(Number)) !== JSON.stringify(saved.value?.proxy.ids ?? (saved.value?.proxy.id ? [saved.value.proxy.id] : []))),
 )
 const proxyInvalid = computed(
   () =>
     proxyChanged.value &&
     proxyMode.value === 'custom' &&
-    !validProxySelection(proxyID.value.trim()),
+    proxyIDs.value.length === 0 || proxyIDs.value.some((id) => !validProxySelection(id)),
 )
 const headerInvalid = computed(() => {
   if (headersMode.value !== 'override') return false
@@ -323,7 +330,7 @@ async function save(): Promise<void> {
         ? null
         : proxyMode.value === 'direct'
           ? { mode: 'direct' }
-          : { mode: 'custom', proxy_id: Number(proxyID.value) }
+          : { mode: 'custom', proxy_ids: proxyIDs.value.map(Number), strategy: 'round_robin' }
   if (!Object.keys(patch).length) {
     emit('close')
     return
@@ -525,9 +532,9 @@ useMessageSource(() => (error.value ? { text: error.value, tone: 'danger' } : un
             :disabled="busy"
           />
         </template>
-        <ProxySelect
+        <ProxyPoolSelect
           v-if="proxyMode === 'custom'"
-          v-model="proxyID"
+          v-model="proxyIDs"
           label-hidden
           size="sm"
           :saved-id="saved?.proxy.id"

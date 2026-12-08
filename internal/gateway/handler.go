@@ -1337,6 +1337,7 @@ func (handler *Handler) executeAttempts(
 			handler.encryption,
 			selection.Group.Proxy,
 			ref,
+			selection.Group.ProxySelector,
 		)
 		if err != nil {
 			code := "group_proxy_prepare_failed"

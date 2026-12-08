@@ -59,6 +59,7 @@ type GroupConfig struct {
 	WeightManual       *int
 	Enabled            bool
 	Proxy              *outboundproxy.Config
+	ProxyPool          []outboundproxy.Config
 }
 
 // CredentialConfig contains only non-secret credential metadata required to
@@ -193,6 +194,7 @@ type GroupView struct {
 	EmptyResponseRetry        bool
 	WeightManual              *int
 	Proxy                     outboundproxy.Effective
+	ProxySelector             *outboundproxy.Selector
 	ParameterOverrides        parameteroverride.Rules
 }
 
@@ -362,6 +364,14 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 		if err != nil {
 			return nil, fmt.Errorf("compile group %d proxy: %w", group.ID, err)
 		}
+		proxyEntries := make([]outboundproxy.Effective, 0, len(group.ProxyPool))
+		for _, proxyConfig := range group.ProxyPool {
+			effective, resolveErr := outboundproxy.Resolve(&proxyConfig, nil, nil, nil)
+			if resolveErr != nil {
+				return nil, fmt.Errorf("compile group %d proxy pool: %w", group.ID, resolveErr)
+			}
+			proxyEntries = append(proxyEntries, effective)
+		}
 		if !group.Enabled {
 			continue
 		}
@@ -386,6 +396,7 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 			WeightManual:              cloneWeight(group.WeightManual),
 			ConnectionType:            connection.Normalize(group.ConnectionType),
 			Proxy:                     groupProxy,
+			ProxySelector:             outboundproxy.NewSelector(proxyEntries),
 			ParameterOverrides:        resolved.ParameterOverrides,
 		}
 		params, err := input.ChannelRegistry.ValidateParams(group.ChannelID, group.Params)

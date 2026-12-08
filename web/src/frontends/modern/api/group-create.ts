@@ -159,7 +159,7 @@ export interface ModelDraft {
   id: string
   alias: string
 }
-export type ProxyOverride = { mode: 'direct' } | { mode: 'custom'; proxy_id: number }
+export type ProxyOverride = { mode: 'direct' } | { mode: 'custom'; proxy_id?: number; proxy_ids?: number[]; strategy?: 'round_robin' }
 export interface GroupConnectionDraft {
   channel_id: string
   params: Record<string, string>

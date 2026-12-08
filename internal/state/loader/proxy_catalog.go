@@ -73,8 +73,22 @@ func buildProxyCatalog(rows []models.Proxy, crypto encryption.Service) (ProxyCat
 
 // Resolve 只对不存在或显式停用的引用回退；加载/解密错误由构造阶段返回。
 func (catalog ProxyCatalog) Resolve(config *outboundproxy.Config) *outboundproxy.Config {
-	if config == nil || config.ProxyID == 0 {
+	if config == nil || (config.ProxyID == 0 && len(config.ProxyIDs) == 0) {
 		return config
+	}
+	if len(config.ProxyIDs) > 0 {
+		resolved := make([]uint, 0, len(config.ProxyIDs))
+		for _, id := range config.ProxyIDs {
+			if entry, ok := catalog[id]; ok && entry.Row.Enabled {
+				resolved = append(resolved, id)
+			}
+		}
+		if len(resolved) == 0 {
+			return nil
+		}
+		value := *config
+		value.ProxyIDs = resolved
+		return &value
 	}
 	entry, exists := catalog[config.ProxyID]
 	if !exists || !entry.Row.Enabled {

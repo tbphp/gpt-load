@@ -110,6 +110,7 @@ func (handler *Handler) executeJevDecision(ctx context.Context, snapshot *state.
 		handler.encryption,
 		selection.Group.Proxy,
 		ref,
+		selection.Group.ProxySelector,
 	)
 	if err != nil {
 		decision.Reason = "proxy_unavailable"

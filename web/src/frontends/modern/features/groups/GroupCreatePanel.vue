@@ -42,7 +42,7 @@ import GroupEditorSurface from './GroupEditorSurface.vue'
 import SubscriptionCredentialStager from './SubscriptionCredentialStager.vue'
 import { useGroupCreateOperation } from './group-create-operation'
 import { validProxySelection } from '@shared/proxies/api'
-import ProxySelect from '../proxies/ProxySelect.vue'
+import ProxyPoolSelect from '../proxies/ProxyPoolSelect.vue'
 import {
   credentialCount,
   groupConnectionParams,
@@ -91,6 +91,7 @@ const stager = ref<InstanceType<typeof SubscriptionCredentialStager>>()
 const models = ref<GroupDraftModel[]>([])
 const proxyMode = ref('inherit')
 const proxyID = ref('')
+const proxyIDs = ref<string[]>([])
 const advanced = ref(false)
 const secretsVisible = ref(new Set<string>())
 const candidates = ref<ModelCandidate[]>([])
@@ -140,7 +141,7 @@ function snapshot(): string {
     stages: stages.value.map((stage) => stage.id),
     models: models.value,
     proxyMode: proxyMode.value,
-    proxyID: proxyID.value,
+    proxyIDs: proxyIDs.value,
   })
 }
 const dirty = computed(
@@ -182,7 +183,7 @@ const priceError = computed(() =>
     : '',
 )
 const proxyError = computed(() =>
-  channel.value?.proxy && proxyMode.value === 'custom' && !validProxySelection(proxyID.value.trim())
+  channel.value?.proxy && proxyMode.value === 'custom' && (!proxyIDs.value.length || proxyIDs.value.some((id) => !validProxySelection(id)))
     ? t('proxies.selectHelp')
     : '',
 )
@@ -191,7 +192,7 @@ const proxyOverride = computed<ProxyOverride | undefined>(() =>
     ? undefined
     : proxyMode.value === 'direct'
       ? { mode: 'direct' }
-      : { mode: 'custom', proxy_id: Number(proxyID.value) },
+      : { mode: 'custom', proxy_ids: proxyIDs.value.map(Number), strategy: 'round_robin' },
 )
 const paramErrors = computed(() =>
   Object.fromEntries(
@@ -244,7 +245,7 @@ function selectChannel(value: string): void {
   models.value = []
   candidates.value = []
   proxyMode.value = 'inherit'
-  proxyID.value = ''
+  proxyIDs.value = []
   secretsVisible.value.clear()
   attempted.value = false
   errorText.value = ''
@@ -274,7 +275,7 @@ function invalidateDiscovery(): void {
   candidates.value = []
   discoveryError.value = ''
 }
-watch([channelID, params, credentials, proxyMode, proxyID], invalidateDiscovery, { deep: true })
+watch([channelID, params, credentials, proxyMode, proxyIDs], invalidateDiscovery, { deep: true })
 // 只跟踪实际用于发现模型的账号，其他账号就绪不打断当前模型选择。
 watch(() => currentReadyIDs()[0], invalidateDiscovery)
 function toggleSecret(key: string): void {
@@ -757,10 +758,10 @@ useMessageSource(() => (errorText.value ? { text: errorText.value, tone: 'danger
                     :disabled="inputLocked || stages.length > 0"
                   />
                 </template>
-                <ProxySelect
+                <ProxyPoolSelect
                   v-if="proxyMode === 'custom'"
                   ref="proxyInput"
-                  v-model="proxyID"
+                  v-model="proxyIDs"
                   :disabled="inputLocked || stages.length > 0"
                   :error="attempted ? proxyError : undefined"
                 />

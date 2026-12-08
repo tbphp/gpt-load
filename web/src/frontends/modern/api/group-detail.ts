@@ -78,6 +78,7 @@ export interface GroupSettings extends GroupBasics {
   effective: Required<Omit<RuntimeSettings, 'parameter_overrides'>>
   proxy: {
     id?: number
+    ids: number[]
     name?: string
     referenceState?: string
     mode: 'inherit' | 'direct' | 'custom'
@@ -150,6 +151,7 @@ function readSettings(value: unknown): GroupSettings {
     effective: effective as GroupSettings['effective'],
     proxy: {
       id: proxy.proxy_id === undefined ? undefined : integer(proxy.proxy_id, 1),
+      ids: proxy.proxy_ids === undefined ? [] : list(proxy.proxy_ids).map((value) => integer(value, 1)),
       name: proxy.proxy_name === undefined ? undefined : text(proxy.proxy_name),
       referenceState: proxy.reference_state === undefined ? undefined : text(proxy.reference_state),
       mode: oneOf(proxy.configured_mode, ['inherit', 'direct', 'custom']),

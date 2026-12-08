@@ -46,6 +46,16 @@ func normalizeProxyOverride(
 
 // 新选择必须指向已启用代理；既有失效引用只有显式改选时才校验。
 func validateProxySelection(db *gorm.DB, config outboundproxy.Config) error {
+	if len(config.ProxyIDs) > 0 {
+		var count int64
+		if err := db.Model(&models.Proxy{}).Where("id IN ? AND enabled = ?", config.ProxyIDs, true).Count(&count).Error; err != nil {
+			return app_errors.ParseDBError(err)
+		}
+		if count != int64(len(config.ProxyIDs)) {
+			return app_errors.ErrValidation
+		}
+		return nil
+	}
 	if config.ProxyID == 0 {
 		return nil
 	}
@@ -70,6 +80,9 @@ func (s *Service) managedProxyOverride(ctx context.Context, db *gorm.DB, stored 
 	}
 	if config == nil || config.Mode != outboundproxy.ModeCustom {
 		return stored, nil
+	}
+	if len(config.ProxyIDs) > 0 {
+		return stored, validateProxySelection(db, *config)
 	}
 	if config.ProxyID != 0 {
 		return stored, validateProxySelection(db, *config)
@@ -307,6 +320,14 @@ func (s *Service) resolveGroupProxy(
 	resolved, err := s.resolveManagedProxy(ctx, db, configured)
 	if err != nil {
 		return nil, outboundproxy.Effective{}, err
+	}
+	if resolved != nil && len(resolved.ProxyIDs) > 0 {
+		catalog, catalogErr := stateloader.LoadProxyCatalog(ctx, db, s.encryption)
+		if catalogErr != nil {
+			return nil, outboundproxy.Effective{}, app_errors.ErrInternalServer
+		}
+		first := catalog[resolved.ProxyIDs[0]]
+		resolved = &first.Config
 	}
 	effective, err := outboundproxy.Resolve(nil, resolved, global, s.environmentProxy)
 	if err != nil {

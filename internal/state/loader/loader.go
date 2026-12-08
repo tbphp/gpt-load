@@ -811,7 +811,17 @@ func mapSystemAndGroups(
 			if err != nil {
 				return state.CompileInput{}, fmt.Errorf("decode group %d proxy config: %w", row.ID, err)
 			}
-			group.Proxy = proxyCatalog.Resolve(proxy)
+			if proxy != nil && len(proxy.ProxyIDs) > 0 {
+				resolved := proxyCatalog.Resolve(proxy)
+				if resolved != nil {
+					for _, id := range resolved.ProxyIDs {
+						entry := proxyCatalog[id]
+						group.ProxyPool = append(group.ProxyPool, entry.Config)
+					}
+				}
+			} else {
+				group.Proxy = proxyCatalog.Resolve(proxy)
+			}
 		}
 		input.Groups = append(input.Groups, group)
 	}
