@@ -363,7 +363,9 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 			return nil, fmt.Errorf("compile group %d settings: %w", group.ID, err)
 		}
 		groupProxyConfig := group.Proxy
-		if group.ProxyPoolConfigured && groupProxyConfig == nil {
+		// A non-empty group pool is already the fully expanded runtime policy.
+		// Do not resolve any stale managed reference left in the scalar field.
+		if len(group.ProxyPool) > 0 || group.ProxyPoolConfigured {
 			groupProxyConfig = &outboundproxy.Config{Mode: outboundproxy.ModeDirect}
 		}
 		groupProxy, err := outboundproxy.Resolve(nil, groupProxyConfig, input.GlobalProxy, input.EnvironmentProxy)
