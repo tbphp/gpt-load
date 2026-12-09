@@ -128,7 +128,18 @@ func (s *Service) globalNetworkContext(
 	ctx context.Context,
 	db *gorm.DB,
 ) (subscriptionruntime.NetworkContext, error) {
-	global, err := s.loadGlobalProxyConfig(ctx, db)
+	global, err := s.loadGlobalProxyPolicy(ctx, db)
+	if err != nil {
+		return subscriptionruntime.NetworkContext{}, err
+	}
+	if global != nil && len(global.ProxyIDs) > 0 {
+		effective, err := s.proxyPoolEffective(ctx, db, global, outboundproxy.SourceGlobal)
+		if err != nil {
+			return subscriptionruntime.NetworkContext{}, err
+		}
+		return s.proxyNetworkContext(effective)
+	}
+	global, err = s.resolveManagedProxy(ctx, db, global)
 	if err != nil {
 		return subscriptionruntime.NetworkContext{}, err
 	}
@@ -286,6 +297,17 @@ func (s *Service) loadGlobalProxyConfig(
 	ctx context.Context,
 	db *gorm.DB,
 ) (*outboundproxy.Config, error) {
+	config, err := s.loadGlobalProxyPolicy(ctx, db)
+	if err != nil || config == nil || len(config.ProxyIDs) > 0 {
+		return config, err
+	}
+	return s.resolveManagedProxy(ctx, db, config)
+}
+
+func (s *Service) loadGlobalProxyPolicy(
+	ctx context.Context,
+	db *gorm.DB,
+) (*outboundproxy.Config, error) {
 	var row models.SystemSetting
 	err := globalProxyConfigScope(db.WithContext(ctx)).
 		Take(&row).Error
@@ -295,7 +317,7 @@ func (s *Service) loadGlobalProxyConfig(
 	if err != nil {
 		return nil, app_errors.ParseDBError(err)
 	}
-	return s.resolvedProxyOverride(ctx, db, &row.Value)
+	return decryptProxyOverride(s.encryption, &row.Value)
 }
 
 func globalProxyConfigScope(db *gorm.DB) *gorm.DB {
@@ -313,19 +335,64 @@ func (s *Service) resolveGroupProxy(
 	if err != nil {
 		return nil, outboundproxy.Effective{}, err
 	}
-	global, err := s.loadGlobalProxyConfig(ctx, db)
+	globalPolicy, err := s.loadGlobalProxyPolicy(ctx, db)
 	if err != nil {
 		return nil, outboundproxy.Effective{}, err
 	}
-	resolved, err := s.resolveManagedProxy(ctx, db, configured)
+	global, err := s.resolveManagedProxy(ctx, db, globalPolicy)
 	if err != nil {
 		return nil, outboundproxy.Effective{}, err
 	}
-	effective, err := outboundproxy.Resolve(nil, resolved, global, s.environmentProxy)
+	if configured != nil && len(configured.ProxyIDs) > 0 {
+		effective, err := s.proxyPoolEffective(ctx, db, configured, outboundproxy.SourceGroup)
+		if err != nil {
+			return nil, outboundproxy.Effective{}, err
+		}
+		return configured, effective, err
+	}
+	resolved := configured
+	if configured != nil && len(configured.ProxyIDs) == 0 {
+		resolved, err = s.resolveManagedProxy(ctx, db, configured)
+	}
+	if err != nil {
+		return nil, outboundproxy.Effective{}, err
+	}
+	effective, err := outboundproxy.Resolve(nil, resolved, scalarProxyPolicy(global), s.environmentProxy)
+	if err == nil && resolved == nil && global != nil && len(global.ProxyIDs) > 0 {
+		effective, err = s.proxyPoolEffective(ctx, db, global, outboundproxy.SourceGlobal)
+	}
 	if err != nil {
 		return nil, outboundproxy.Effective{}, app_errors.ErrInternalServer
 	}
 	return configured, effective, nil
+}
+
+func (s *Service) proxyPoolEffective(
+	ctx context.Context,
+	db *gorm.DB,
+	config *outboundproxy.Config,
+	source outboundproxy.Source,
+) (outboundproxy.Effective, error) {
+	catalog, err := stateloader.LoadProxyCatalog(ctx, db, s.encryption)
+	if err != nil {
+		return outboundproxy.Effective{}, app_errors.ErrInternalServer
+	}
+	resolved := catalog.Resolve(config)
+	if resolved == nil || len(resolved.ProxyIDs) == 0 {
+		return outboundproxy.Effective{Config: outboundproxy.Config{Mode: outboundproxy.ModeDirect}, Source: outboundproxy.SourceDefault}, nil
+	}
+	endpoint, ok := catalog.ResolveEndpoint(resolved.ProxyIDs[0])
+	if !ok {
+		return outboundproxy.Effective{}, app_errors.ErrInternalServer
+	}
+	return outboundproxy.Effective{Config: endpoint, Source: source}, nil
+}
+
+func scalarProxyPolicy(config *outboundproxy.Config) *outboundproxy.Config {
+	if config == nil || len(config.ProxyIDs) == 0 {
+		return config
+	}
+	return nil
 }
 
 func (s *Service) groupProxyView(

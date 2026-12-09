@@ -116,7 +116,34 @@ func (catalog ProxyCatalog) ResolveEndpoint(id uint) (outboundproxy.Config, bool
 }
 
 func (catalog ProxyCatalog) Annotate(view outboundproxy.View, configured *outboundproxy.Config) outboundproxy.View {
-	if configured == nil || configured.ProxyID == 0 {
+	if configured == nil {
+		return view
+	}
+	if len(configured.ProxyIDs) > 0 {
+		view.ProxyIDs = append([]uint(nil), configured.ProxyIDs...)
+		if len(configured.ProxyIDs) == 0 {
+			return view
+		}
+		entry, exists := catalog[configured.ProxyIDs[0]]
+		if !exists {
+			view.ReferenceState = "deleted"
+			return view
+		}
+		view.ProxyName = entry.Row.Name
+		view.ReferenceState = "enabled"
+		for _, id := range configured.ProxyIDs {
+			entry, exists := catalog[id]
+			if !exists {
+				view.ReferenceState = "deleted"
+				break
+			}
+			if !entry.Row.Enabled {
+				view.ReferenceState = "disabled"
+			}
+		}
+		return view
+	}
+	if configured.ProxyID == 0 {
 		return view
 	}
 	view.ProxyID = configured.ProxyID
