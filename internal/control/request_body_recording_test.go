@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,49 @@ func TestRequestLogBodyFormattingStaysWithinBudget(t *testing.T) {
 		}
 		if got != test.want {
 			t.Fatalf("%s formatted body = %d bytes, want %d", name, len(got), len(test.want))
+		}
+	}
+}
+
+func TestFormatRequestLogBodyDecodesUnicodeEscapes(t *testing.T) {
+	// 客户端以 \uXXXX 转义发送请求体时，详情展示应解码为实际字符（与原始 UTF-8
+	// 发送的同一请求显示一致）；键顺序、重复键必须保留，控制字符与引号、反斜杠
+	// 的转义必须保留。所有用例的解码结果须与存储原文语义等价。
+	for name, test := range map[string]struct{ stored, want string }{
+		"escaped chinese": {
+			stored: `{"content":"\u4f60\u597d\u4e16\u754c"}`,
+			want:   "{\n  \"content\": \"你好世界\"\n}",
+		},
+		"escaped key and surrogate pair": {
+			stored: `{"b":1,"\u0061":"\ud83d\ude00","b":2}`,
+			want:   "{\n  \"b\": 1,\n  \"a\": \"😀\",\n  \"b\": 2\n}",
+		},
+		"lone surrogate": {
+			stored: `{"content":"\ud83dX"}`,
+			want:   "{\n  \"content\": \"\ufffdX\"\n}",
+		},
+		"escapes that must stay": {
+			stored: `{"content":"a\nb\u0001c\"d\\e\/f\u003c"}`,
+			want:   "{\n  \"content\": \"a\\nb\\u0001c\\\"d\\\\e/f<\"\n}",
+		},
+		"raw utf8 unchanged": {
+			stored: `{"content":"你好"}`,
+			want:   "{\n  \"content\": \"你好\"\n}",
+		},
+	} {
+		got := formatRequestLogBody(test.stored)
+		if got != test.want {
+			t.Fatalf("%s formatted body =\n%s\nwant:\n%s", name, got, test.want)
+		}
+		var gotValue, storedValue any
+		if err := json.Unmarshal([]byte(got), &gotValue); err != nil {
+			t.Fatalf("%s formatted body is not valid JSON: %v", name, err)
+		}
+		if err := json.Unmarshal([]byte(test.stored), &storedValue); err != nil {
+			t.Fatalf("%s stored body is not valid JSON: %v", name, err)
+		}
+		if !reflect.DeepEqual(gotValue, storedValue) {
+			t.Fatalf("%s formatted body changed semantics: %v != %v", name, gotValue, storedValue)
 		}
 	}
 }

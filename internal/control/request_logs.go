@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
@@ -235,7 +236,8 @@ type requestLogDetailResponse struct {
 	RequestBody *requestLogBodyResponse     `json:"request_body"`
 }
 
-// requestLogBodyResponse 返回记录下来的客户端原始请求体；正文缩进后便于查看，内容与存储一致。
+// requestLogBodyResponse 返回记录下来的客户端原始请求体；正文缩进后便于查看，
+// 字符串里的 \uXXXX 转义会解码为实际字符，语义与存储一致。
 type requestLogBodyResponse struct {
 	State         requestlog.RequestBodyState `json:"state"`
 	OriginalBytes int64                       `json:"original_bytes"`
@@ -266,7 +268,126 @@ func formatRequestLogBody(text string) string {
 	if err := json.Indent(&indented, []byte(text), "", "  "); err != nil {
 		return text
 	}
-	return indented.String()
+	return decodeJSONStringUnicodeEscapes(indented.String())
+}
+
+// decodeJSONStringUnicodeEscapes 把 JSON 字符串字面量里的 \uXXXX 与 \/ 解码为实际字符。
+// json.Indent 只重排空白、逐字节保留字符串字面量；客户端若以转义形式发送非 ASCII 字符
+// （如 ensure_ascii 风格的序列化结果），详情中会显示为字面转义符而不可读。此处仅规范
+// 字符串的书写形式：键顺序、重复键与数字字面量保持不变，输出仍是与原文语义等价的合法
+// JSON，且长度不会超过输入（\uXXXX 的六字节只会变短，控制字符保持转义）。输入是
+// json.Indent 已校验通过的文本；任何字面量解码失败时保留其原文。
+func decodeJSONStringUnicodeEscapes(text string) string {
+	if !strings.Contains(text, `\u`) && !strings.Contains(text, `\/`) {
+		return text
+	}
+	var out strings.Builder
+	out.Grow(len(text))
+	for i := 0; i < len(text); {
+		if text[i] != '"' {
+			out.WriteByte(text[i])
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(text) {
+			if text[end] == '\\' {
+				end += 2
+				continue
+			}
+			if text[end] == '"' {
+				break
+			}
+			end++
+		}
+		if end >= len(text) { // 输入已校验时不会到达；保留剩余原文
+			out.WriteString(text[i:])
+			break
+		}
+		out.WriteString(decodeJSONStringLiteral(text[i : end+1]))
+		i = end + 1
+	}
+	return out.String()
+}
+
+// decodeJSONStringLiteral 解码单个 JSON 字符串字面量中的 \uXXXX（代理对拼成单个字符，
+// 孤代理替换为 U+FFFD，与 encoding/json 解码字符串的惯例一致）与 \/；解码失败时原样返回。
+func decodeJSONStringLiteral(literal string) string {
+	if !strings.Contains(literal, `\u`) && !strings.Contains(literal, `\/`) {
+		return literal
+	}
+	var out strings.Builder
+	out.Grow(len(literal))
+	out.WriteByte('"')
+	body := literal[1 : len(literal)-1]
+	for i := 0; i < len(body); {
+		char := body[i]
+		if char != '\\' {
+			out.WriteByte(char)
+			i++
+			continue
+		}
+		if i+1 >= len(body) {
+			return literal
+		}
+		switch body[i+1] {
+		case '"', '\\', 'b', 'f', 'n', 'r', 't':
+			out.WriteString(body[i : i+2])
+			i += 2
+		case '/':
+			out.WriteByte('/')
+			i += 2
+		case 'u':
+			if i+6 > len(body) {
+				return literal
+			}
+			value, err := strconv.ParseUint(body[i+2:i+6], 16, 32)
+			if err != nil {
+				return literal
+			}
+			runeValue := rune(value)
+			i += 6
+			switch {
+			case isHighSurrogate(runeValue):
+				if low, ok := decodeLowSurrogate(body[i:]); ok {
+					out.WriteRune(0x10000 + ((runeValue - 0xD800) << 10) + (low - 0xDC00))
+					i += 6
+				} else {
+					out.WriteRune(utf8.RuneError)
+				}
+			case isLowSurrogate(runeValue):
+				out.WriteRune(utf8.RuneError)
+			case runeValue == '"':
+				out.WriteString(`\"`)
+			case runeValue == '\\':
+				out.WriteString(`\\`)
+			case runeValue < 0x20:
+				fmt.Fprintf(&out, `\u%04x`, runeValue)
+			default:
+				out.WriteRune(runeValue)
+			}
+		default:
+			return literal
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
+}
+
+func isHighSurrogate(r rune) bool { return r >= 0xD800 && r <= 0xDBFF }
+
+func isLowSurrogate(r rune) bool { return r >= 0xDC00 && r <= 0xDFFF }
+
+// decodeLowSurrogate 解析 body 开头的 \uXXXX；仅当它是低代理时返回其值。
+func decodeLowSurrogate(body string) (rune, bool) {
+	if len(body) < 6 || body[0] != '\\' || body[1] != 'u' {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(body[2:6], 16, 32)
+	if err != nil || !isLowSurrogate(rune(value)) {
+		return 0, false
+	}
+	return rune(value), true
 }
 
 // indentedJSONFits 估算两空格缩进后的大小上限：每个括号和逗号最多带来一次换行加当前层级的缩进，
