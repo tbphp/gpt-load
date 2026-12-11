@@ -147,12 +147,6 @@ When working over SSH or from a remote browser, the browser's `localhost` may no
 | Gemini Embeddings       | `POST /v1beta/models/{model}:embedContent` / `:batchEmbedContents` |
 | Gemini Decisions        | `POST /v1beta/decisions`                                           |
 
-### Model capacity metadata
-
-The ordinary OpenAI-compatible `GET /v1/models` response includes optional `context_length` (total context window), `max_input_tokens` (independent input limit), and `max_completion_tokens` (output limit). Values come from the exact channel provider and upstream model in the loaded catalog, including for aliases; no upstream request is made while listing models.
-
-For multiple routes visible to the requesting AccessKey, each field is the minimum of the explicitly known positive limits and is omitted if any eligible route lacks that limit. Unknown channels/models, dynamic Auto Models, and subscription channels without an exact catalog mapping do not receive guessed capacities. These are catalog capabilities, not a guarantee of available account quota or a live measurement of upstream limits. The special Codex `?client_version=...` catalog and the Anthropic/Gemini listings are unchanged.
-
 ### Built-in channels
 
 - **Official and cloud** — OpenAI, Anthropic, Gemini, xAI, Azure OpenAI, AWS Bedrock, Google Vertex AI
