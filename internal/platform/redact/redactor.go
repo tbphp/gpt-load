@@ -75,13 +75,20 @@ func New() *Redactor {
 	}}
 }
 
+// minKnownSecretLength is the shortest known secret that is replaced. A shorter
+// key matches ordinary letters: a 1-char upstream key replaces every "a" in a
+// response, which breaks a JSON body inside a model alias (tbphp/gpt-load#1035).
+// Such keys carry no information to hide, and the pattern rules below still
+// redact real credentials that appear in text.
+const minKnownSecretLength = 4
+
 func (r *Redactor) String(text string, knownSecrets ...string) string {
 	if r == nil || text == "" {
 		return text
 	}
 	result := text
 	for _, secret := range knownSecrets {
-		if secret != "" {
+		if len(secret) >= minKnownSecretLength {
 			result = strings.ReplaceAll(result, secret, Placeholder)
 		}
 	}

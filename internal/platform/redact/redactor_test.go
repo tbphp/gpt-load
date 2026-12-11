@@ -2,6 +2,7 @@ package redact
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -192,5 +193,25 @@ func TestRedactorBytesDoesNotAliasInput(t *testing.T) {
 	}
 	if string(input) != `{"token":"custom-secret"}` {
 		t.Fatalf("Bytes() mutated input: %q", input)
+	}
+}
+
+// tbphp/gpt-load#1035: a one-character upstream key (common for a local
+// model server) matches every occurrence of that letter in the response. In a
+// non-stream body the replacement inside a model alias makes the JSON invalid,
+// and the client gets a 502 protocol error for a healthy upstream.
+func TestRedactorKeepsKnownSecretsTooShortToBeDistinct(t *testing.T) {
+	const body = `{"model":"Alpha-7B","choices":[{"message":{"content":"a"}}]}`
+	redactor := New()
+	if got := redactor.String(body, "a"); got != body {
+		t.Fatalf("String() = %q, want the body unchanged: a 1-char key matches every letter", got)
+	}
+	if !json.Valid([]byte(redactor.String(body, "a"))) {
+		t.Fatal("redacting a 1-char known secret left invalid JSON")
+	}
+	// A key long enough to be distinct is still redacted.
+	const key = "local-key-a"
+	if got := redactor.String(body, key); strings.Contains(got, key) {
+		t.Fatalf("String() = %q, want %q redacted", got, key)
 	}
 }
