@@ -341,7 +341,7 @@ func decodeJSONStringLiteral(literal string) string {
 			if i+6 > len(body) {
 				return literal
 			}
-			value, err := strconv.ParseUint(body[i+2:i+6], 16, 32)
+			value, err := strconv.ParseUint(body[i+2:i+6], 16, 16)
 			if err != nil {
 				return literal
 			}
@@ -383,7 +383,7 @@ func decodeLowSurrogate(body string) (rune, bool) {
 	if len(body) < 6 || body[0] != '\\' || body[1] != 'u' {
 		return 0, false
 	}
-	value, err := strconv.ParseUint(body[2:6], 16, 32)
+	value, err := strconv.ParseUint(body[2:6], 16, 16)
 	if err != nil || !isLowSurrogate(rune(value)) {
 		return 0, false
 	}
