@@ -1,3 +1,4 @@
+import { type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import type { CodexLiveMode } from '@shared/codex-live'
 import { cloneErrorRules, validErrorRules, type ErrorRule } from '@shared/error-rules'
 import type { RedactionRule } from '@modern/api/request-redaction'
@@ -48,6 +49,7 @@ export interface CORSDraft {
 }
 export type SettingsDraft = Record<SettingNumber, string> &
   Record<SettingSwitch, boolean> & {
+    reset_credit_policy: ResetCreditPolicy
     codex_live_mode: CodexLiveMode
     route_strategy: RouteStrategy
     header_rules: HeaderRow[]

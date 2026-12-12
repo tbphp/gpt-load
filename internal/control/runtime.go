@@ -67,6 +67,7 @@ type Runtime struct {
 	requestLogCleaner  RequestLogCleaner
 	stageCleaner       credentialStageCleaner
 	operationRecovery  operationRecoveryRuntime
+	resetCredits       *Service
 	catalogSync        catalogSyncRuntime
 	cpaModelCatalog    catalogSyncRuntime
 	oauthCallback      *OAuthCallbackManager
@@ -95,6 +96,7 @@ func NewRuntime(
 		requestLogCleaner:  requestLogCleaner,
 		stageCleaner:       operationRecovery,
 		operationRecovery:  operationRecovery,
+		resetCredits:       operationRecovery,
 		catalogSync:        catalogSync,
 		cpaModelCatalog:    cpaModelCatalog,
 		manager:            manager,
@@ -149,6 +151,9 @@ func (runtime *Runtime) Run(ctx context.Context) {
 			defer wait.Done()
 			runtime.operationRecovery.RunOperationRecovery(ctx)
 		}()
+	}
+	if runtime.resetCredits != nil {
+		wait.Go(func() { runtime.resetCredits.runResetCreditPolicies(ctx) })
 	}
 	if runtime.catalogSync != nil {
 		wait.Add(1)

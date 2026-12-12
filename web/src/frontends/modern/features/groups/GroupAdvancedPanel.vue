@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { ResetCreditPolicy } from '@shared/reset-credit-policy'
+import { useResetCreditPolicy } from '@shared/use-reset-credit-policy'
+import ResetCreditDetails from '../settings/ResetCreditDetails.vue'
 import { useMobileLayout } from '@modern/app/use-mobile-layout'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { protocolLabel } from '@modern/i18n/protocols'
@@ -68,6 +71,8 @@ const validationModel = ref('')
 const validationProtocol = ref('')
 const numbers = ref<Partial<Record<RuntimeNumber, string>>>({})
 const switches = ref<Record<string, string>>({})
+const { modes: resetModes } = useResetCreditPolicy()
+const resetPolicy = ref<ResetCreditPolicy>()
 const liveMode = ref<CodexLiveMode | ''>('')
 const liveOptions = computed(() => [
   { value: '', label: t('groupDetail.inherit') },
@@ -98,6 +103,7 @@ function snapshot(): string {
     validationProtocol.value,
     numbers.value,
     switches.value,
+    resetPolicy.value,
     liveMode.value,
     proxyMode.value,
     proxyID.value,
@@ -136,6 +142,7 @@ watch(
         data.overrides[key] === undefined ? '' : String(data.overrides[key]),
       ]),
     )
+    resetPolicy.value = data.overrides.reset_credit_policy
     liveMode.value = data.overrides.codex_live_mode ?? ''
     proxyMode.value = data.proxy.mode
     // 未改选时保留原关联，包括暂时停用或已删除的代理引用。
@@ -281,6 +288,8 @@ async function save(): Promise<void> {
     if (switches.value[key]) overrides[key] = switches.value[key] === 'true'
     else delete overrides[key]
   }
+  if (resetPolicy.value) overrides.reset_credit_policy = resetPolicy.value
+  else delete overrides.reset_credit_policy
   if (liveMode.value) overrides.codex_live_mode = liveMode.value
   else delete overrides.codex_live_mode
   if (headersMode.value === 'inherit') delete overrides.header_rules
@@ -537,6 +546,42 @@ useMessageSource(() => (error.value ? { text: error.value, tone: 'danger' } : un
           :disabled="busy"
           :error="attempted && proxyInvalid ? t('proxies.selectHelp') : undefined"
         />
+      </AppFormSection>
+      <AppFormSection
+        v-if="channel?.resetCredit"
+        v-show="!isMobile || mobileSection === 'runtime'"
+        compact
+        :title="t('settingsForm.fields.reset_credit_policy')"
+        :hint="t('settingsForm.hints.reset_credit_policy')"
+      >
+        <template #actions>
+          <AppSegmentedControl
+            :model-value="resetPolicy ? 'override' : 'inherit'"
+            :label="t('settingsForm.fields.reset_credit_policy')"
+            :options="inheritOptions"
+            appearance="field"
+            size="xs"
+            :disabled="busy"
+            @update:model-value="
+              resetPolicy = $event === 'inherit' ? undefined : saved.effective.reset_credit_policy
+            "
+          />
+          <AppSegmentedControl
+            :model-value="
+              (resetPolicy ?? saved.effective.reset_credit_policy).mode === 'manual'
+                ? 'manual'
+                : 'auto'
+            "
+            :label="t('settingsForm.fields.reset_credit_policy')"
+            :options="resetModes"
+            appearance="field"
+            size="xs"
+            disabled
+          />
+        </template>
+        <div v-if="resetPolicy" class="modern-advanced-columns">
+          <ResetCreditDetails v-model="resetPolicy" :disabled="busy" />
+        </div>
       </AppFormSection>
       <AppFormSection v-show="!isMobile || mobileSection === 'runtime'">
         <div class="modern-advanced-columns">

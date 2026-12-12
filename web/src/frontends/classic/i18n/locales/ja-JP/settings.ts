@@ -71,6 +71,10 @@ export default {
       },
       routeStrategyHelp:
         'ネイティブ優先は本来の機能をできるだけ維持します。混合ウェイトではネイティブと変換候補が有効ウェイトで競合し、変換による機能差が生じる場合があります。リクエスト親和性は引き続き有効で、厳密なトラフィック比率は保証されません。',
+      reset_credit_policy: 'リセットカードの使用方針',
+      resetCreditHelp:
+        '選択した枠の残量または期限までの時間がしきい値以下になると、複数の条件を同時に満たしてもカードを 1 枚だけ使用します。',
+      resetCreditManual: '手動リセット',
       codex_live_mode: 'リアルタイム音声',
       liveModes: { off: '無効', direct: '上流に直接接続', relay: 'ゲートウェイ中継' },
       liveModeHelp:

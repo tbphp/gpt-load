@@ -11,6 +11,7 @@ withDefaults(
     help?: string
     sourceLabel: string
     actionLabel: string
+    inlineEdit?: boolean
     overridden?: boolean
     pendingRestore?: boolean
     locked?: boolean
@@ -53,10 +54,13 @@ const emit = defineEmits<{ toggle: [] }>()
         {{ sourceLabel }}
       </StatusBadge>
       <div class="setting-row__value">
-        <slot v-if="overridden" name="control" />
+        <slot v-if="overridden || (inlineEdit && !pendingRestore)" name="control" />
         <span v-else class="setting-row__plain">{{ value }}</span>
       </div>
-      <AppTooltip v-if="!locked" :content="actionLabel">
+      <AppTooltip
+        v-if="!locked && (!inlineEdit || overridden || pendingRestore)"
+        :content="actionLabel"
+      >
         <button
           type="button"
           class="setting-row__action"

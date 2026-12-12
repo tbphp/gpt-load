@@ -188,6 +188,7 @@ type GroupView struct {
 	HeaderRules               HeaderRules
 	BlacklistThreshold        int
 	AffinityEnabled           bool
+	ResetCreditPolicy         ResetCreditPolicy
 	CodexLiveMode             CodexLiveMode
 	ResponsesWebsocketEnabled bool
 	EmptyResponseRetry        bool
@@ -379,6 +380,7 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 			HeaderRules:               resolved.HeaderRules,
 			BlacklistThreshold:        resolved.BlacklistThreshold,
 			AffinityEnabled:           resolved.AffinityEnabled,
+			ResetCreditPolicy:         resolved.ResetCreditPolicy,
 			CodexLiveMode:             resolved.CodexLiveMode,
 			ResponsesWebsocketEnabled: resolved.ResponsesWebsocketEnabled,
 			EmptyResponseRetry:        resolved.EmptyResponseRetry,

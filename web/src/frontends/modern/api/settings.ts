@@ -1,3 +1,4 @@
+import { readResetCreditPolicy, type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { readErrorRules, type ErrorRule } from '@shared/error-rules'
 import { readRedactionRules, type RedactionRule } from './request-redaction'
@@ -63,6 +64,7 @@ export interface ProxyConfigView {
 }
 export type SettingsValues = Record<SettingNumber, number> &
   Record<SettingSwitch, boolean> & {
+    reset_credit_policy: ResetCreditPolicy
     codex_live_mode: CodexLiveMode
     route_strategy: RouteStrategy
     header_rules: HeaderRules
@@ -78,6 +80,7 @@ export type SettingsValues = Record<SettingNumber, number> &
 export type SettingKey = keyof SettingsValues
 export const settingKeys: readonly SettingKey[] = [
   'error_rules',
+  'reset_credit_policy',
   'codex_live_mode',
   'route_strategy',
   ...settingSwitches,
@@ -182,6 +185,7 @@ function readSettings(value: unknown): SettingsData {
       error_rules: readErrorRules(values.error_rules ?? []),
       ...numbers,
       ...switches,
+      reset_credit_policy: readResetCreditPolicy(values.reset_credit_policy),
       codex_live_mode: oneOf(values.codex_live_mode, codexLiveModes),
       route_strategy: oneOf(values.route_strategy, routeStrategies),
       header_rules: readHeaders(values.header_rules),

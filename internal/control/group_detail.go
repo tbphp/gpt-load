@@ -27,6 +27,8 @@ type GroupEffectiveConfigResponse struct {
 	CodexLiveMode             state.CodexLiveMode `json:"codex_live_mode"`
 	ResponsesWebsocketEnabled bool                `json:"responses_websocket_enabled"`
 	EmptyResponseRetry        bool                `json:"empty_response_retry"`
+
+	ResetCreditPolicy state.ResetCreditPolicy `json:"reset_credit_policy"`
 }
 
 // GroupSummaryResponse contains the group fields required by the detail page header.
@@ -102,6 +104,7 @@ func effectiveGroupConfig(
 		},
 		BlacklistThreshold:        resolved.BlacklistThreshold,
 		AffinityEnabled:           resolved.AffinityEnabled,
+		ResetCreditPolicy:         resolved.ResetCreditPolicy,
 		CodexLiveMode:             resolved.CodexLiveMode,
 		ResponsesWebsocketEnabled: resolved.ResponsesWebsocketEnabled,
 		EmptyResponseRetry:        resolved.EmptyResponseRetry,
