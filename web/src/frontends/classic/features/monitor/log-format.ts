@@ -1,5 +1,6 @@
+import { logReasoningEffort } from '@shared/log-reasoning'
 import { outputTokensPerSecond } from '@shared/output-rate'
-import type { RequestLogItemDto, RequestLogReasoningDto } from '@/app/resources/request-logs'
+import type { RequestLogAttemptDto, RequestLogItemDto } from '@/app/resources/request-logs'
 
 export type RequestLogUsageDisplayState = 'reported' | 'missing' | 'not_applicable'
 export type RequestLogCostDisplayState = 'complete' | 'unpriced' | 'not_applicable'
@@ -42,26 +43,24 @@ export function formatLogTokenCount(value: string, locale: string): string {
   }
 }
 
-export function formatLogReasoning(log: RequestLogItemDto, locale: string): string {
-  return formatRequestLogReasoning(log.reasoning, locale)
-}
-
-export function formatRequestLogReasoning(
-  value: RequestLogReasoningDto | null,
+export function formatLogReasoning(
+  log: RequestLogItemDto | RequestLogAttemptDto,
   locale: string,
 ): string {
+  const value = log.reasoning
   if (value === null) return ''
+  const effort = logReasoningEffort(log)
   const details: string[] = []
   if (
     value.mode !== null &&
-    (value.mode !== 'enabled' || (value.effort === null && value.budget_tokens === null))
+    (value.mode !== 'enabled' || (effort === null && value.budget_tokens === null))
   ) {
     details.push(value.mode)
   }
-  if (value.effort !== null) details.push(value.effort)
+  if (effort !== null) details.push(effort)
   if (value.budget_tokens !== null && value.budget_tokens !== '0') {
     if (value.budget_tokens === '-1') {
-      if (value.effort === null) details.push('auto')
+      if (effort === null) details.push('auto')
     } else {
       details.push(formatReasoningBudgetCompact(value.budget_tokens, locale))
     }

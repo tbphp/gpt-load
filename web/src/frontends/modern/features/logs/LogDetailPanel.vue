@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useMobileLayout } from '@modern/app/use-mobile-layout'
 import { customErrorRuleLabel } from '@shared/error-rules'
+import { logReasoningEffort } from '@shared/log-reasoning'
 import { Activity, ArrowDownToLine, Clock3, Coins, Copy, ShieldCheck } from '@lucide/vue'
 import { timeRangeQuery } from '@modern/app/time-range'
 import type { DateRangePreset } from '@modern/components/ui/date-time'
@@ -9,7 +10,7 @@ import { DialogRoot } from 'reka-ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { getLogDetail, logDetailKey, type LogQuery, type LogReasoning } from '@modern/api/logs'
+import { getLogDetail, logDetailKey, type LogEntry, type LogQuery } from '@modern/api/logs'
 import type { GroupRow } from '@modern/api/groups'
 import type { GroupChannel } from '@modern/api/group-create'
 import { useMessages, useMessageSource } from '@modern/app/messages'
@@ -165,14 +166,18 @@ function decisionRouteText(
   )
 }
 // 表格按 强度 > 预算 > 开关 只取一个值，详情面板给出完整拆解。
-function reasoningText(value: LogReasoning): string {
+function reasoningText(row: LogEntry): string {
+  const value = row.reasoning
+  if (!value) return ''
   const budget =
     value.budget_tokens && value.budget_tokens !== '0'
       ? value.budget_tokens === '-1'
         ? t('logs.values.auto')
         : logNumber(value.budget_tokens, locale.value)
       : ''
-  return [value.mode && valueName(value.mode), value.effort, budget].filter(Boolean).join(' · ')
+  return [value.mode && valueName(value.mode), logReasoningEffort(row), budget]
+    .filter(Boolean)
+    .join(' · ')
 }
 const usageLocation = computed(() => ({
   name: 'modern-usage',
@@ -323,7 +328,7 @@ function decisionRuleLabel(ruleID: string): string {
               </div>
               <div v-if="log.reasoning">
                 <dt>{{ t('logs.reasoning') }}</dt>
-                <dd>{{ reasoningText(log.reasoning) || '—' }}</dd>
+                <dd>{{ reasoningText(log) || '—' }}</dd>
               </div>
             </dl>
           </section>
@@ -683,7 +688,7 @@ function decisionRuleLabel(ruleID: string): string {
                         {{
                           [
                             valueName(attempt.reasoning.mode),
-                            valueName(attempt.reasoning.effort),
+                            valueName(logReasoningEffort(attempt)),
                             attempt.reasoning.budget_tokens,
                           ]
                             .filter(Boolean)

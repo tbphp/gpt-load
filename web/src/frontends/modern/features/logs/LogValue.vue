@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { protocolLabel } from '@modern/i18n/protocols'
+import { logReasoningEffort } from '@shared/log-reasoning'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { LogEntry } from '@modern/api/logs'
@@ -107,10 +108,11 @@ const display = computed(() => {
     case 'status_code':
       return row.status_code ? String(row.status_code) : '—'
     case 'reasoning_mode': {
-      // 三者很少同时出现，按 强度 > 预算 > 开关 取其一；等级保留上游原值（low / high…）。
+      // 三者很少同时出现，按强度、预算、开关的顺序取其一。
       const reasoning = row.reasoning
       if (!reasoning) return '—'
-      if (reasoning.effort) return reasoning.effort
+      const effort = logReasoningEffort(row)
+      if (effort) return effort
       if (reasoning.budget_tokens && reasoning.budget_tokens !== '0')
         return reasoning.budget_tokens === '-1'
           ? t('logs.values.auto')
