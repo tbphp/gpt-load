@@ -15,7 +15,11 @@ import {
 import { useClock } from '@modern/components/ui/clock'
 import { formatRelativeInstant } from '@modern/components/ui/format'
 import { dateFormatter } from '@modern/components/ui/intl-formatters'
-import { credentialStatus, credentialTime } from './credential-presentation'
+import {
+  credentialCooldownDuration,
+  credentialStatus,
+  credentialTime,
+} from './credential-presentation'
 import CredentialCardActions from './CredentialCardActions.vue'
 import CredentialCardFrame from './CredentialCardFrame.vue'
 import CredentialOutcomeSummary from './CredentialOutcomeSummary.vue'
@@ -40,6 +44,13 @@ defineEmits<{
 const { t, n, locale } = useI18n()
 const now = useClock()
 const state = computed(() => credentialStatus(props.row))
+const statusLabel = computed(() => {
+  const remaining =
+    props.row.state === 'cooldown'
+      ? credentialCooldownDuration(props.row.cooldownUntil, now.value, locale.value)
+      : undefined
+  return remaining ? t('groupDetail.cooldownRemaining', { time: remaining }) : t(state.value.key)
+})
 const testTone = computed(() => {
   switch (props.testState?.state) {
     case 'passed':
@@ -135,7 +146,7 @@ const issues = computed(() =>
           @click="$emit('action', 'details')"
         >
           <AppBadge :tone="state.tone" variant="plain" size="xs" dot
-            ><AppOverflowText :text="t(state.key)"
+            ><AppOverflowText :text="statusLabel"
           /></AppBadge>
         </AppButton>
       </AppTooltip>

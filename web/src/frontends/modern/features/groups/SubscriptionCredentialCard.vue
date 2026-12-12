@@ -26,7 +26,11 @@ import CredentialCardActions from './CredentialCardActions.vue'
 import CredentialOutcomeSummary from './CredentialOutcomeSummary.vue'
 import CredentialQuotaRows from './CredentialQuotaRows.vue'
 import CredentialPlanBadge from './CredentialPlanBadge.vue'
-import { credentialStatus, credentialTime } from './credential-presentation'
+import {
+  credentialCooldownDuration,
+  credentialStatus,
+  credentialTime,
+} from './credential-presentation'
 
 const props = defineProps<{
   row: CredentialRow
@@ -48,6 +52,13 @@ defineEmits<{
 const { t, n, locale } = useI18n()
 const now = useClock()
 const state = computed(() => credentialStatus(props.row))
+const statusLabel = computed(() => {
+  const remaining =
+    props.row.state === 'cooldown'
+      ? credentialCooldownDuration(props.row.cooldownUntil, now.value, locale.value)
+      : undefined
+  return remaining ? t('groupDetail.cooldownRemaining', { time: remaining }) : t(state.value.key)
+})
 const rpmLabel = computed(() =>
   props.row.rpmPeakHour === undefined
     ? t('rpm.loadFailed')
@@ -187,7 +198,7 @@ useLoadingActivity(() => Boolean(props.pending))
             size="xs"
             dot
           >
-            <AppOverflowText :text="t(state.key)" />
+            <AppOverflowText :text="statusLabel" />
           </AppBadge>
         </div>
       </div>

@@ -29,6 +29,24 @@ export function credentialTime(value: number | null | undefined, locale: string)
       }).format(value)
     : '—'
 }
+
+export function credentialCooldownDuration(
+  value: number | null | undefined,
+  now: number,
+  locale: string,
+): string | undefined {
+  if (!value || !Number.isSafeInteger(value) || value <= now) return undefined
+  const seconds = Math.ceil((value - now) / 1000)
+  const language = locale.toLowerCase()
+  const isChinese = language.startsWith('zh')
+  const isJapanese = language.startsWith('ja')
+  const unit = (amount: number, zh: string, ja: string, en: string) =>
+    String(amount) + (isChinese ? zh : isJapanese ? ja : en)
+  if (seconds < 120) return unit(seconds, '秒', '秒', 's')
+  if (seconds < 60 * 60) return unit(Math.ceil(seconds / 60), '分钟', '分', 'm')
+  if (seconds < 24 * 60 * 60) return unit(Math.ceil(seconds / (60 * 60)), '小时', '時間', 'h')
+  return unit(Math.ceil(seconds / (24 * 60 * 60)), '天', '日', 'd')
+}
 export function quotaCycleTime(value: number | null | undefined): string {
   if (!value || !Number.isSafeInteger(value)) return '—'
   const date = new Date(value)
