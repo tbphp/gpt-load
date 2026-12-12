@@ -264,7 +264,7 @@ func unsafeProviderResponseHeader(
 		strings.Contains(lowered, "secret") ||
 		strings.HasPrefix(strings.ToLower(canonical), "x-bf-") ||
 		strings.HasPrefix(strings.ToLower(canonical), "x-gptload-") ||
-		containsSecret(value, secrets) {
+		platformredact.ResponseHeaderContainsSecret(canonical, value, secrets) {
 		return true
 	}
 	switch canonical {

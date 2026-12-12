@@ -18,6 +18,7 @@ import (
 	"gpt-load/internal/platform/contentcoding"
 	"gpt-load/internal/platform/encryption"
 	platformheader "gpt-load/internal/platform/httpheader"
+	"gpt-load/internal/platform/redact"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/reasoning"
 	"gpt-load/internal/state"
@@ -437,6 +438,8 @@ func sanitizeForwardResponseHeaders(
 	headers := cloneEndToEndHeaders(source)
 	stripDownstreamResponseSignatures(headers)
 	deleted := endToEndHeaderCleanupDeletedField(source, headers)
+	secrets := append([]string{input.APIKey}, input.CredentialSecrets...)
+	secrets = append(secrets, additionalSecrets...)
 	namesToDelete := make([]string, 0)
 	for actualName, values := range headers {
 		deleteField := isResolvedCredentialHeaderName(actualName) ||
@@ -444,13 +447,9 @@ func sanitizeForwardResponseHeaders(
 			strings.HasPrefix(strings.ToLower(actualName), "x-upstream-") ||
 			strings.EqualFold(actualName, "Set-Cookie") ||
 			strings.EqualFold(actualName, "Set-Cookie2") ||
-			headerValuesContainLiteral(values, "gld1_") ||
-			headerValuesContainLiteral(values, input.APIKey)
-		for _, secret := range append(append([]string(nil), input.CredentialSecrets...), additionalSecrets...) {
-			if deleteField || secret == "" || secret == input.APIKey {
-				continue
-			}
-			if headerValuesContainLiteral(values, secret) {
+			headerValuesContainLiteral(values, "gld1_")
+		for _, value := range values {
+			if redact.ResponseHeaderContainsSecret(actualName, value, secrets) {
 				deleteField = true
 				break
 			}
