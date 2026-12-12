@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 )
 
-const SourceCommit = "b298b240d5962e91e4a948b780916de253209bb2"
-const SHA256 = "55464990f6740eed2af66939e8b2320a9e8a801dee282f72b896cf52732e7060"
+const SourceCommit = "983ba23caef2808e1df642d3b0022885c7a52b2f"
+const SHA256 = "d0e95d8006e8b21cc66401d402be22792f799525e1b925f630ba871347b06cd3"
 
 //go:embed codex.json
 var snapshot []byte

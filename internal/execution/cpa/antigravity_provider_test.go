@@ -296,16 +296,21 @@ func TestAntigravityProviderClassifiesOAuthAndPaidCreditErrors(t *testing.T) {
 			wantHint: execution.FailureHintRefreshRequired, wantReplay: execution.ReplaySafetyRejectedBeforeProcessing, wantScope: execution.ErrorScopeCredential,
 		},
 		{
-			name: "paid credit balance advances to another credential", err: antigravityClassifiedTestError{status: 429, typeID: "RESOURCE_EXHAUSTED", code: "INSUFFICIENT_G1_CREDITS_BALANCE"},
-			wantHint: execution.FailureHintRateLimited, wantReplay: execution.ReplaySafetyRejectedBeforeProcessing, wantScope: execution.ErrorScopeCredential,
-		},
-		{
 			name: "rate limit retains fractional retry delay", err: antigravityRetryAfterTestError{
 				antigravityClassifiedTestError: antigravityClassifiedTestError{status: 429, typeID: "RESOURCE_EXHAUSTED", code: "RATE_LIMIT_EXCEEDED"},
 				retryAfter:                     450 * time.Millisecond,
 			},
 			wantHint: execution.FailureHintRateLimited, wantRetry: 450 * time.Millisecond,
 		},
+	}
+	for _, reason := range []string{"INSUFFICIENT_G1_CREDITS_BALANCE", "PREPAID_BALANCE_EXHAUSTED", "PREPAID_BALANCE_EXCEEDED", "INSUFFICIENT_CREDITS", "CREDITS_EXHAUSTED"} {
+		t.Run(reason, func(t *testing.T) {
+			_, evidence := bridge.ClassifyError(t.Context(), antigravityClassifiedTestError{status: 429, typeID: "RESOURCE_EXHAUSTED", code: reason}, credential)
+			if evidence.Hint != execution.FailureHintRateLimited || evidence.ScopeHint != execution.ErrorScopeCredential ||
+				evidence.ReplaySafety != execution.ReplaySafetyRejectedBeforeProcessing || evidence.Code != reason {
+				t.Fatalf("credit rejection = %+v", evidence)
+			}
+		})
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

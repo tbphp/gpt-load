@@ -143,6 +143,24 @@ func TestWebsocketModelCapacityDoesNotApplyQuotaCooldown(t *testing.T) {
 	}
 }
 
+func TestWebsocketSubscriptionSharingLimitCoolsCredential(t *testing.T) {
+	for _, upstreamType := range []string{"invalid_request_error", "usage_limit_reached"} {
+		t.Run(upstreamType, func(t *testing.T) {
+			evidence := codexWebsocketEvidence(t.Context(), &codex.WSError{
+				Code: "upstream_error", UpstreamType: upstreamType, UpstreamCode: "subscription_sharing_usage_limit_exceeded",
+				HTTPStatus: http.StatusTooManyRequests, DispatchState: codex.WSMaybeSent, CredentialScoped: true, RetryAfter: time.Minute,
+			})
+			decision := health.JudgeExecution(health.ExecutionAttempt{
+				DispatchState: execution.DispatchMaybeSent, StatusCode: evidence.StatusCode, Evidence: evidence,
+			}, health.DecisionContext{Method: http.MethodPost, Operation: execution.OperationResponsesCreate})
+			if decision.Effect != health.EffectCooldownCredential || evidence.RetryAfter != time.Minute ||
+				evidence.ReplaySafety == execution.ReplaySafetyRejectedBeforeProcessing {
+				t.Fatalf("subscription sharing quota decision=%+v evidence=%+v", decision, evidence)
+			}
+		})
+	}
+}
+
 func TestWebsocketGenericRateLimitKeepsQuotaCooldown(t *testing.T) {
 	evidence := codexWebsocketEvidence(t.Context(), &codex.WSError{
 		Code: "upstream_error", UpstreamType: "rate_limit_error", UpstreamCode: "rate_limit_exceeded",

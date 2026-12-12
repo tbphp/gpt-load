@@ -129,7 +129,7 @@ func (executor *antigravityHTTPExecutor) executionBaseURL(apiRoot string) (strin
 
 // antigravityNoSameAuthRetryRules 让 CPA 对会自行同凭据重发的失败立即返回。
 // CPA 8.1.9 起对首段与续写分段的这些失败最多再发 3 次，RequestRetry 管不到；重试与重放安全由
-// GPT-Load 按尝试负责，成功后的下一段续写不受影响。状态集对齐 8.1.17 的
+// GPT-Load 按尝试负责，成功后的下一段续写不受影响。状态集对齐 8.1.22 的
 // shouldAntigravitySameAuthMicroRetry 与 shouldAntigravityContinuationLegRetry，升级 CPA 时需复核。
 // 400 只匹配不完整封包，不影响续写分段的预算耗尽处理。
 var antigravityNoSameAuthRetryRules = []internalconfig.RequestScopedErrorRule{
@@ -573,7 +573,7 @@ func normalizeAntigravityExecutionError(err error) error {
 			retryAfter = *value
 		}
 	}
-	typeValue, codeValue := antigravityExecutionErrorFields([]byte(statusError.Error()))
+	typeValue, codeValue := antigravityExecutionErrorFields(status, []byte(statusError.Error()))
 	return &AntigravityExecutionError{
 		status: status, typeValue: typeValue, codeValue: codeValue, retryAfter: retryAfter,
 		requestScoped: status >= http.StatusBadRequest && status < http.StatusInternalServerError &&
@@ -582,7 +582,7 @@ func normalizeAntigravityExecutionError(err error) error {
 	}
 }
 
-func antigravityExecutionErrorFields(raw []byte) (string, string) {
+func antigravityExecutionErrorFields(status int, raw []byte) (string, string) {
 	defer clear(raw)
 	var payload struct {
 		Error struct {
@@ -598,8 +598,13 @@ func antigravityExecutionErrorFields(raw []byte) (string, string) {
 	}
 	code := ""
 	for _, detail := range payload.Error.Details {
-		if code = boundedAntigravityErrorScalar(detail.Reason); code != "" {
+		reason := boundedAntigravityErrorScalar(detail.Reason)
+		if AntigravityCreditBalanceExhausted(status, reason) {
+			code = reason
 			break
+		}
+		if code == "" {
+			code = reason
 		}
 	}
 	return boundedAntigravityErrorScalar(payload.Error.Status), code
@@ -613,13 +618,27 @@ func boundedAntigravityErrorScalar(value string) string {
 	return value
 }
 
+// AntigravityCreditBalanceExhausted 与 CPA 的显式余额耗尽原因保持一致。
+func AntigravityCreditBalanceExhausted(status int, reason string) bool {
+	if status != http.StatusTooManyRequests {
+		return false
+	}
+	switch strings.ToUpper(strings.TrimSpace(reason)) {
+	case "INSUFFICIENT_G1_CREDITS_BALANCE", "PREPAID_BALANCE_EXHAUSTED", "PREPAID_BALANCE_EXCEEDED",
+		"INSUFFICIENT_CREDITS", "CREDITS_EXHAUSTED":
+		return true
+	default:
+		return false
+	}
+}
+
 func antigravityExecutionSummary(status int, typeValue, codeValue string) string {
 	switch {
 	case status == http.StatusUnauthorized:
 		return "Antigravity authorization was rejected"
 	case status == http.StatusForbidden:
 		return "Antigravity access was denied"
-	case status == http.StatusTooManyRequests && strings.EqualFold(codeValue, "INSUFFICIENT_G1_CREDITS_BALANCE"):
+	case AntigravityCreditBalanceExhausted(status, codeValue):
 		return "Antigravity Google One AI credits are unavailable"
 	case status == http.StatusTooManyRequests:
 		return "Antigravity upstream rate limit was reached"

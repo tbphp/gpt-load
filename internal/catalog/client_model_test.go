@@ -15,6 +15,21 @@ func TestCodexModelCatalogSnapshotDigest(t *testing.T) {
 	}
 }
 
+func TestCodexClientModelUsesGPT63AstraTemplate(t *testing.T) {
+	model, automatic, _, err := BuildCodexClientModel("gpt-6.3-astra", 0, ClientModelOverrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if automatic.DisplayName != "GPT-6.3-Astra" ||
+		!reflect.DeepEqual(automatic.InputModalities, []string{"text", "image", "audio"}) ||
+		!reflect.DeepEqual(automatic.SupportedReasoningLevels, []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}) {
+		t.Fatalf("GPT-6.3 Astra profile = %#v", automatic)
+	}
+	if model["supports_reasoning_effort_updates"] != false {
+		t.Fatal("CPA has no configuration-update capability for GPT-6.3 Astra")
+	}
+}
+
 func TestCodexClientModelUsesGPT61SolTemplate(t *testing.T) {
 	model, automatic, _, err := BuildCodexClientModel("gpt-6.1-sol", 0, ClientModelOverrides{})
 	if err != nil {

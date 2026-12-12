@@ -200,9 +200,15 @@ func codexWebsocketEvidence(ctx context.Context, err error) *execution.ErrorEvid
 				e.Hint = execution.FailureHintRefreshRequired
 				e.ReplaySafety = execution.ReplaySafetyRejectedBeforeProcessing
 			}
-			if e.StatusCode == http.StatusTooManyRequests && strings.EqualFold(e.Type, "usage_limit_reached") {
-				e.Hint = execution.FailureHintRateLimited
-				e.ScopeHint = execution.ErrorScopeModel
+			if e.StatusCode == http.StatusTooManyRequests {
+				switch {
+				case failure.CredentialScoped:
+					e.Hint = execution.FailureHintRateLimited
+					e.ScopeHint = execution.ErrorScopeCredential
+				case strings.EqualFold(e.Type, "usage_limit_reached"):
+					e.Hint = execution.FailureHintRateLimited
+					e.ScopeHint = execution.ErrorScopeModel
+				}
 			}
 		}
 		if failure.DispatchState == codex.WSNotSent && e.StatusCode == 0 {
@@ -224,7 +230,7 @@ func codexWebsocketEvidence(ctx context.Context, err error) *execution.ErrorEvid
 				e.OriginHint = execution.ErrorOriginDownstream
 			}
 		}
-		if !strings.EqualFold(e.Type, "usage_limit_reached") &&
+		if e.Hint != execution.FailureHintRateLimited &&
 			(failure.TransientRateLimit || strings.EqualFold(failure.UpstreamCode, "model_at_capacity") || strings.EqualFold(failure.UpstreamCode, "model_is_at_capacity") ||
 				strings.EqualFold(failure.UpstreamCode, "turn_rate_limit_exceeded")) {
 			e.Hint = execution.FailureHintCandidateUnavailable

@@ -129,14 +129,14 @@ func TestDiscoverAntigravityProjectUsesCPAControlPlaneHeaders(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/load":
-			if request.Header.Get("Accept") != "" || request.Header.Get("User-Agent") != misc.AntigravityRequestUserAgent("antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") ||
+			if request.Header.Get("Accept") != "" || request.Header.Get("User-Agent") != misc.AntigravityRequestUserAgent("antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)") ||
 				request.Header.Get("X-Goog-Api-Client") != "" {
 				t.Fatalf("loadCodeAssist headers = %#v", request.Header)
 			}
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{"allowedTiers":[{"id":"free-tier","isDefault":true}]}`))
 		case "/onboard":
-			if request.Header.Get("Accept") != "*/*" || request.Header.Get("User-Agent") != misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") ||
+			if request.Header.Get("Accept") != "*/*" || request.Header.Get("User-Agent") != misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)") ||
 				request.Header.Get("X-Goog-Api-Client") != "" {
 				t.Fatalf("onboardUser headers = %#v", request.Header)
 			}
@@ -144,7 +144,7 @@ func TestDiscoverAntigravityProjectUsesCPAControlPlaneHeaders(t *testing.T) {
 			err := json.NewDecoder(request.Body).Decode(&body)
 			metadata, metadataOK := body["metadata"].(map[string]any)
 			if err != nil || body["tier_id"] != "free-tier" ||
-				!metadataOK || metadata["ide_version"] != misc.AntigravityVersionFromUserAgent(misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)")) {
+				!metadataOK || metadata["ide_version"] != misc.AntigravityVersionFromUserAgent(misc.AntigravityOnboardUserUserAgent("antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)")) {
 				t.Fatalf("onboardUser body = %#v, error = %v", body, err)
 			}
 			writer.Header().Set("Content-Type", "application/json")
@@ -489,7 +489,7 @@ func TestDiscoverAntigravityModelsRejectsExcessiveModelMap(t *testing.T) {
 }
 
 func TestFetchAntigravityPlanUsesDefaultHubRequest(t *testing.T) {
-	const userAgent = "antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"
+	const userAgent = "antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)"
 	calls := 0
 	client := &http.Client{Transport: claudeRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		calls++
@@ -1007,6 +1007,18 @@ func TestAntigravityForbiddenIsNotMarkedRequestScoped(t *testing.T) {
 	}
 }
 
+func TestAntigravityExecutionErrorPrefersExplicitCreditExhaustion(t *testing.T) {
+	err := normalizeAntigravityExecutionError(antigravityStatusTestError{
+		status: http.StatusTooManyRequests,
+		body:   `{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED"},{"reason":"CREDITS_EXHAUSTED"}]}}`,
+	})
+	var normalized *AntigravityExecutionError
+	if !errors.As(err, &normalized) || normalized.ErrorCode() != "CREDITS_EXHAUSTED" ||
+		normalized.Error() != "Antigravity Google One AI credits are unavailable" {
+		t.Fatalf("normalized credit exhaustion = %#v", err)
+	}
+}
+
 func TestNormalizeAntigravityExecutionErrorPreservesWrappedStatusFields(t *testing.T) {
 	inner := antigravityStatusTestError{
 		status: http.StatusTooManyRequests,
@@ -1049,7 +1061,7 @@ func TestAntigravityExecutionOnlyBridgeNeverRefreshesPreparedNearExpiryToken(t *
 
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)") {
 			t.Errorf("execution identity = %q; want the pinned client version", got)
 		}
 		if request.URL.Path != "/v1internal:generateContent" {
@@ -1106,7 +1118,7 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing
 
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)") {
 			t.Errorf("stream identity = %q; want the pinned client version", got)
 		}
 		if request.URL.Path != "/v1internal:streamGenerateContent" {
@@ -1173,7 +1185,7 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *tes
 func TestAntigravityExecutionOnlyBridgeCountsTokensUpstreamForDeclaredProtocols(t *testing.T) {
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.37.0 (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") {
+		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.39.0 (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)") {
 			t.Errorf("token-count identity = %q; want the pinned client version", got)
 		}
 		calls++
