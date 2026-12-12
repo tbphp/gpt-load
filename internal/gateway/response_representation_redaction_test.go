@@ -119,6 +119,31 @@ func TestShortAPIKeyUsesProtocolPositions(t *testing.T) {
 			`{"choices":[{"message":{"tool_calls":[{"type":"custom","custom":{"name":"lookup","input":"[REDACTED]"}}]}}]}`,
 		},
 		{
+			"Chat service tier", dialect.NewOpenAI(), "default",
+			`{"service_tier":"default","choices":[{"message":{"content":"default"}}]}`,
+			`{"service_tier":"default","choices":[{"message":{"content":"[REDACTED]"}}]}`,
+		},
+		{
+			"Responses service tier and tool choice", dialect.NewOpenAIResponses(), "auto",
+			`{"service_tier":"auto","tool_choice":"auto","metadata":{"tool_choice":"auto","service_tier":"auto"}}`,
+			`{"service_tier":"auto","tool_choice":"auto","metadata":{"tool_choice":"[REDACTED]","service_tier":"[REDACTED]"}}`,
+		},
+		{
+			"Responses reasoning effort", dialect.NewOpenAIResponses(), "none",
+			`{"reasoning":{"effort":"none"},"metadata":{"reasoning":{"effort":"none"}}}`,
+			`{"reasoning":{"effort":"none"},"metadata":{"reasoning":{"effort":"[REDACTED]"}}}`,
+		},
+		{
+			"Responses text format", dialect.NewOpenAIResponses(), "text",
+			`{"response":{"text":{"format":{"type":"text"}},"metadata":{"text":{"format":{"type":"text"}}}}}`,
+			`{"response":{"text":{"format":{"type":"text"}},"metadata":{"text":{"format":{"type":"[REDACTED]"}}}}}`,
+		},
+		{
+			"Unknown Responses values", dialect.NewOpenAIResponses(), "q7z",
+			`{"service_tier":"q7z","tool_choice":"q7z","reasoning":{"effort":"q7z"},"text":{"format":{"type":"q7z"}}}`,
+			`{"service_tier":"[REDACTED]","tool_choice":"[REDACTED]","reasoning":{"effort":"[REDACTED]"},"text":{"format":{"type":"[REDACTED]"}}}`,
+		},
+		{
 			"Responses output and metadata", dialect.NewOpenAIResponses(), "message",
 			`{"output":[{"type":"message","metadata":{"type":"message"}}]}`,
 			`{"output":[{"type":"message","metadata":{"type":"[REDACTED]"}}]}`,
@@ -224,12 +249,18 @@ func TestShortAPIKeyChecksAssembledToolArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	quoted, err := input.RedactionCipher.EncryptToken("x\"\\\ny")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, args, want string
 	}{
 		{"complete", `{"x":"` + token + `c"}`, ""},
 		{"truncated", `{"x":"` + token + `c`, ""},
 		{"escaped suffix", `{"x":"` + token + `\u0063","y":`, ""},
+		{"escaped content", `{"x":"` + quoted + `\uD83D\uDE00\/`, `{"x":"x\"\\\ny\uD83D\uDE00\/`},
+		{"raw control", `{"x":"` + token + "\n", ""},
 		{"separate values", `{"abc":"keep abc","x":"` + token + `","y":"c`, `{"abc":"keep abc","x":"ab","y":"c`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

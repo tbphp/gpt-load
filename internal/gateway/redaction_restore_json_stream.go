@@ -1,9 +1,10 @@
 package gateway
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
+
+	"github.com/buger/jsonparser"
 )
 
 // 只保留字符串内可能属于密文或未完成转义的尾部，不扣留整个工具参数。
@@ -63,8 +64,8 @@ func (doc *redactionStreamDocument) push(fragment string, restore func(string) (
 			return "", err
 		}
 		if doc.unaryShortKey != "" && text != raw {
-			var decoded string
-			if json.Unmarshal([]byte(`"`+text+`"`), &decoded) != nil || strings.Contains(decoded, doc.unaryShortKey) {
+			decoded, err := decodeRedactionStringSegment(text)
+			if err != nil || strings.Contains(decoded, doc.unaryShortKey) {
 				return "", errRedactionStream
 			}
 		}
@@ -85,6 +86,21 @@ func (doc *redactionStreamDocument) push(fragment string, restore func(string) (
 		return "", errRedactionStream
 	}
 	return out.String(), nil
+}
+
+// ParseString 直接解码不含外层引号的片段，只校验转义序列。
+// 额外拒绝未转义的引号和控制字符，保持原有的 JSON 字符串校验。
+func decodeRedactionStringSegment(raw string) (string, error) {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '\\' {
+			i++
+			continue
+		}
+		if raw[i] == '"' || raw[i] < 0x20 {
+			return "", errRedactionStream
+		}
+	}
+	return jsonparser.ParseString([]byte(raw))
 }
 
 // 返回完整转义之前的边界；Unicode 代理对也允许跨 delta。
@@ -161,8 +177,8 @@ func (doc *redactionStreamDocument) restoreSegment(raw string, closed bool, rest
 			return "", errRedactionStream
 		}
 		unit := raw[:size]
-		var decoded string
-		if err := json.Unmarshal([]byte(`"`+unit+`"`), &decoded); err != nil {
+		decoded, err := decodeRedactionStringSegment(unit)
+		if err != nil {
 			doc.invalid = true
 			if doc.token.changed {
 				return "", errRedactionStream

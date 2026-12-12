@@ -523,6 +523,9 @@ func (k shortResponseKey) isMarker(field string) bool {
 		return k.isClientModel && k.protocol != protocol.Gemini && k.at()
 	case "modelVersion":
 		return k.isClientModel && k.protocol == protocol.Gemini && k.at()
+	case "service_tier":
+		return (k.protocol == protocol.OpenAICompletions || k.protocol == protocol.OpenAIResponses) &&
+			k.at() && slices.Contains([]string{"auto", "default", "fast", "flex"}, k.value)
 	}
 	switch k.protocol {
 	case protocol.OpenAICompletions:
@@ -551,8 +554,13 @@ func (k shortResponseKey) isMarker(field string) bool {
 	case protocol.OpenAIResponses:
 		item := k.at("output", nil)
 		switch field {
+		case "effort":
+			return k.at("reasoning") && slices.Contains([]string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}, k.value)
+		case "tool_choice":
+			return k.at() && (k.value == "auto" || k.value == "none")
 		case "type":
-			return item && k.value == "message" || k.at("output", nil, "content", nil) && k.value == "refusal"
+			return k.at("text", "format") && k.value == "text" ||
+				item && k.value == "message" || k.at("output", nil, "content", nil) && k.value == "refusal"
 		case "status":
 			return (k.at() || item) && (k.value == "failed" || k.value == "queued")
 		}
