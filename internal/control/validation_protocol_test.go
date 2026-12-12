@@ -286,6 +286,33 @@ func TestGatewayMalformedProbeDoesNotRecoverCredential(t *testing.T) {
 	}
 }
 
+func TestOpenAIDecisionsValidationProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		channelID channel.ID
+		params    string
+		fallback  bool
+	}{
+		{channel.OpenAI, `{}`, true},
+		{channel.OpenAICompatible, `{"base_url":"https://upstream.example/v1"}`, true},
+		{channel.AzureOpenAI, `{"endpoint":"https://example.openai.azure.com"}`, false},
+	} {
+		t.Run(string(tc.channelID), func(t *testing.T) {
+			group := state.GroupView{ID: 1, ValidationModel: "gpt-6-luna"}
+			setValidationChannel(&group, tc.channelID, json.RawMessage(tc.params))
+			target, ok := buildGroupValidationTarget(group)
+			if !ok || target.protocol != protocol.OpenAICompletions ||
+				slices.Contains(target.fallbackProtocols, protocol.OpenAIDecisions) != tc.fallback {
+				t.Fatalf("automatic validation target = %+v", target)
+			}
+			group.ValidationProtocol = protocol.OpenAIDecisions
+			target, ok = buildGroupValidationTarget(group)
+			if !ok || target.protocol != protocol.OpenAIDecisions || len(target.fallbackProtocols) != 0 {
+				t.Fatalf("explicit validation target = %+v", target)
+			}
+		})
+	}
+}
+
 // Google 对模型不支持的方法只返回 404 NOT_FOUND 和说明文案，没有可识别的错误码；
 // 仅含决策模型的分组要据此继续改用其他原生协议探测，直到决策协议成功。
 func TestValidationFallsBackToGeminiDecisionsAfterGoogleMethodNotFound(t *testing.T) {

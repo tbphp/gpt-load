@@ -36,6 +36,11 @@ func (manager *RuntimeManager) ValidateRouteCapability(
 }
 
 func convertedRouteImplemented(providerKind channel.ProviderKind, clientProtocol protocol.Protocol, operation execution.Operation) bool {
+	// Azure 按转换路由声明，创建和探测都由云 provider 原样转发。
+	if clientProtocol == protocol.OpenAIDecisions {
+		return providerKind == channel.ProviderAzureOpenAI &&
+			(operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe)
+	}
 	switch operation {
 	case execution.OperationImagesGenerate:
 		return providerKind == channel.ProviderGemini && clientProtocol == protocol.OpenAIImages
@@ -44,13 +49,9 @@ func convertedRouteImplemented(providerKind channel.ProviderKind, clientProtocol
 		return (providerKind == channel.ProviderGemini || providerKind == channel.ProviderGoogleVertex ||
 			providerKind == channel.ProviderAzureOpenAI) &&
 			clientProtocol == protocol.OpenAIEmbeddings
-	case execution.OperationDecisionsCreate:
-		// Azure 与其他路由一致经 Bifrost 云 provider 执行，请求体按 OpenAI Decisions 原样转发。
-		return providerKind == channel.ProviderAzureOpenAI && clientProtocol == protocol.OpenAIDecisions
 	case execution.OperationListModels:
 		return clientProtocol != protocol.OpenAIResponses && clientProtocol != protocol.Rerank &&
-			clientProtocol != protocol.Decisions && clientProtocol != protocol.OpenAIDecisions &&
-			clientProtocol != protocol.GeminiDecisions && clientProtocol.Valid()
+			clientProtocol != protocol.Decisions && clientProtocol.Valid()
 	case execution.OperationProbe:
 		return clientProtocol != protocol.Rerank && clientProtocol.Valid()
 	case execution.OperationChatCompletion:
@@ -73,6 +74,10 @@ func nativeRouteImplemented(
 	clientProtocol protocol.Protocol,
 	operation execution.Operation,
 ) bool {
+	if clientProtocol == protocol.OpenAIDecisions {
+		return (providerKind == channel.ProviderOpenAI || providerKind == channel.ProviderOpenAICompatible) &&
+			(operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe)
+	}
 	if clientProtocol == protocol.Decisions {
 		if providerKind == channel.ProviderJev && operation == execution.OperationListModels {
 			return true
@@ -92,9 +97,6 @@ func nativeRouteImplemented(
 		}
 		if clientProtocol == protocol.OpenAIEmbeddings {
 			return operation == execution.OperationEmbeddingsCreate || operation == execution.OperationProbe
-		}
-		if clientProtocol == protocol.OpenAIDecisions {
-			return operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe
 		}
 		if clientProtocol == protocol.OpenAIImages {
 			return operation == execution.OperationImagesGenerate || operation == execution.OperationImagesEdit
@@ -144,9 +146,6 @@ func nativeRouteImplemented(
 		}
 		if clientProtocol == protocol.OpenAIEmbeddings {
 			return operation == execution.OperationEmbeddingsCreate || operation == execution.OperationProbe
-		}
-		if clientProtocol == protocol.OpenAIDecisions {
-			return operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe
 		}
 		if clientProtocol == protocol.OpenAIImages {
 			return operation == execution.OperationImagesGenerate || operation == execution.OperationImagesEdit

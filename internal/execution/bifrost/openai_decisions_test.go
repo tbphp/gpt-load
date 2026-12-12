@@ -15,7 +15,7 @@ import (
 	"gpt-load/internal/usage"
 )
 
-const openAIDecisionsResponse = `{"id":"dec_123","model":"decision-upstream","answers":{"is_damaged":{"type":"noul","noul":0.99,"confidence":0.99}},"usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105},"future":1.2300}`
+const openAIDecisionsResponse = `{"id":"dec_123","model":"decision-upstream","answers":[{"name":"is_damaged","type":"predicate","probability":0.99}],"usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105},"future":1.2300}`
 
 func openAIDecisionsSpec(id channel.ID, targetConfig string, body string) execution.AttemptSpec {
 	routeMode := execution.RouteNative
@@ -114,7 +114,7 @@ func TestOpenAIDecisionsPassthroughAcrossSupportedChannels(t *testing.T) {
 				}
 				if string(object["model"]) != `"decision-upstream"` ||
 					string(object["input"]) != `"The mug arrived cracked."` ||
-					string(object["questions"]) != `{"is_damaged":{"type":"noul","instructions":"Did the item arrive damaged?"}}` ||
+					string(object["questions"]) != `[{"name":"is_damaged","type":"predicate","instructions":"Did the item arrive damaged?"}]` ||
 					string(object["future"]) != "1.2300" {
 					t.Errorf("upstream body = %s", body)
 				}
@@ -133,7 +133,7 @@ func TestOpenAIDecisionsPassthroughAcrossSupportedChannels(t *testing.T) {
 			spec := openAIDecisionsSpec(
 				test.channelID,
 				test.targetConfig(server.URL),
-				`{"model":"public","input":"The mug arrived cracked.","questions":{"is_damaged":{"type":"noul","instructions":"Did the item arrive damaged?"}},"stream":false,"api_key":"injected","fallbacks":["other"],"future":1.2300}`,
+				`{"model":"public","input":"The mug arrived cracked.","questions":[{"name":"is_damaged","type":"predicate","instructions":"Did the item arrive damaged?"}],"stream":false,"api_key":"injected","fallbacks":["other"],"future":1.2300}`,
 			)
 			result := runtime.Execute(t.Context(), spec)
 			if err := result.Validate(); err != nil || result.Error != nil || result.StatusCode != http.StatusOK {
@@ -156,7 +156,7 @@ func TestOpenAIDecisionsPassthroughAcrossSupportedChannels(t *testing.T) {
 	}
 }
 
-func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
+func TestOpenAIDecisionsProbeUsesPredicateQuestion(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
@@ -172,7 +172,7 @@ func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
 			channelID:    channel.OpenAI,
 			targetConfig: func(serverURL string) string { return `{"base_url":"` + serverURL + `"}` },
 			wantPath:     "/v1/decisions",
-			responseBody: `{"answers":{"ready":{"type":"noul","noul":0.99,"confidence":0.99}},"usage":{"input_tokens":12,"output_tokens":0,"total_tokens":12}}`,
+			responseBody: `{"answers":[{"name":"ready","type":"predicate","probability":0.99}],"usage":{"input_tokens":12,"output_tokens":0,"total_tokens":12}}`,
 			valid:        true,
 		},
 		{
@@ -180,7 +180,7 @@ func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
 			channelID:    channel.OpenAICompatible,
 			targetConfig: func(serverURL string) string { return `{"base_url":"` + serverURL + `/v1"}` },
 			wantPath:     "/v1/decisions",
-			responseBody: `{"answers":{"ready":{"type":"noul","noul":0.95}},"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}`,
+			responseBody: `{"answers":[{"name":"ready","type":"predicate","probability":0}],"usage":{"input_tokens":10,"output_tokens":1,"total_tokens":11}}`,
 			valid:        true,
 		},
 		{
@@ -188,7 +188,7 @@ func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
 			channelID:    channel.AzureOpenAI,
 			targetConfig: func(serverURL string) string { return `{"endpoint":"` + serverURL + `"}` },
 			wantPath:     "/openai/v1/decisions",
-			responseBody: `{"answers":{"ready":{"type":"noul","noul":0.98}},"usage":{"input_tokens":8,"output_tokens":0,"total_tokens":8}}`,
+			responseBody: `{"answers":[{"name":"ready","type":"predicate","probability":1}],"usage":{"input_tokens":8,"output_tokens":0,"total_tokens":8}}`,
 			valid:        true,
 		},
 		{
@@ -196,7 +196,7 @@ func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
 			channelID:    channel.AzureOpenAI,
 			targetConfig: func(serverURL string) string { return `{"endpoint":"` + serverURL + `"}` },
 			wantPath:     "/openai/v1/decisions",
-			responseBody: `{"answers":{},"usage":{"input_tokens":8,"output_tokens":0,"total_tokens":8}}`,
+			responseBody: `{"answers":[],"usage":{"input_tokens":8,"output_tokens":0,"total_tokens":8}}`,
 			valid:        false,
 		},
 	} {
@@ -217,9 +217,10 @@ func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
 					t.Errorf("decode probe body %s: %v", body, err)
 					return
 				}
-				if string(object["model"]) != `"decision-upstream"` ||
-					string(object["input"]) != `"ping"` ||
-					string(object["questions"]) != `{"ready":{"instructions":"Is the service ready?","type":"noul"}}` {
+				var questions []map[string]string
+				if string(object["model"]) != `"decision-upstream"` || string(object["input"]) != `"ping"` ||
+					json.Unmarshal(object["questions"], &questions) != nil || len(questions) != 1 ||
+					questions[0]["name"] != "ready" || questions[0]["type"] != "predicate" || questions[0]["instructions"] == "" {
 					t.Errorf("probe body = %s", body)
 				}
 				if _, exists := object["state"]; exists {
@@ -243,6 +244,26 @@ func TestOpenAIDecisionsProbeUsesMinimalNoulQuestion(t *testing.T) {
 	}
 }
 
+func TestOpenAIDecisionsProbeRejectsInvalidAnswers(t *testing.T) {
+	for _, body := range []string{
+		``,
+		`{"answers":[{"name":"other","type":"predicate","probability":0.8}]}`,
+		`{"answers":[{"name":"ready","type":"refusal"}]}`,
+		`{"answers":[{"name":"ready","type":"choice","probability":0.8}]}`,
+		`{"answers":[{"name":"ready","type":"predicate"}]}`,
+		`{"answers":[{"name":"ready","type":"predicate","probability":1.1}]}`,
+		`{"answers":[{"name":"ready","type":"predicate","probability":true}]}`,
+		`{"answers":{"ready":{"noul":0.9}}}`,
+	} {
+		spec := execution.AttemptSpec{ClientProtocol: protocol.OpenAIDecisions, Operation: execution.OperationProbe}
+		result := execution.AttemptResult{StatusCode: http.StatusOK, ResponseStarted: true, Body: []byte(body)}
+		normalizeDecisionsAttemptResult(spec, &result)
+		if result.Error == nil {
+			t.Errorf("accepted invalid probe response %q", body)
+		}
+	}
+}
+
 func TestOpenAIDecisionsRouteCapabilities(t *testing.T) {
 	t.Parallel()
 
@@ -263,6 +284,8 @@ func TestOpenAIDecisionsRouteCapabilities(t *testing.T) {
 		{channel.ProviderAzureOpenAI, execution.RouteConverted, execution.OperationDecisionsCreate, true},
 		{channel.ProviderAzureOpenAI, execution.RouteConverted, execution.OperationProbe, true},
 		{channel.ProviderAzureOpenAI, execution.RouteNative, execution.OperationDecisionsCreate, false},
+		{channel.ProviderAzureOpenAI, execution.RouteConverted, execution.OperationListModels, false},
+		{channel.ProviderAnthropic, execution.RouteConverted, execution.OperationProbe, false},
 		{channel.ProviderAnthropic, execution.RouteNative, execution.OperationDecisionsCreate, false},
 	} {
 		err := manager.ValidateRouteCapability(tc.provider, channel.RouteDescriptor{

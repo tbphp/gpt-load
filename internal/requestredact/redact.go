@@ -606,7 +606,12 @@ func (c *Compiled) apply(body []byte, data, decisions bool, depth int, patchCoun
 			}
 			switch k.Str {
 			case "questions":
-				failure = walk(child, false, false, depth+1, decisions && depth == 0)
+				// Jev/Gemini 的题名映射允许任意 JSON 指令，OpenAI 的题目数组使用标准内容块。
+				failure = walk(child, false, false, depth+1, decisions && depth == 0 && child.IsObject())
+			case "data":
+				// input_json 内即使出现 image_url、signature 等字段，也只是业务数据。
+				isDecisionsJSON := decisions && v.Get("type").Str == "input_json"
+				failure = walk(child, isDecisionsJSON, isDecisionsJSON, depth+1, questions)
 			case "state":
 				isDecisionsState := decisions && depth == 0
 				failure = walk(child, isDecisionsState, isDecisionsState, depth+1, false)
@@ -637,11 +642,13 @@ func (c *Compiled) apply(body []byte, data, decisions bool, depth int, patchCoun
 					failure = walk(child, true, true, depth+1, questions)
 				}
 			case "output":
-				if jsonToolResults && (v.Get("type").Str == "function_call_output" || v.Get("type").Str == "custom_tool_call_output") {
+				kind := v.Get("type").Str
+				isToolOutput := kind == "function_call_output" || kind == "custom_tool_call_output"
+				if jsonToolResults && isToolOutput {
 					failure = toolResult(child, depth+1)
 					return failure == nil
 				}
-				isResponsesContent := v.Get("type").Str == "function_call_output" && child.IsArray()
+				isResponsesContent := isToolOutput && child.IsArray()
 				failure = walk(child, true, !isResponsesContent, depth+1, questions)
 			case "args", "response":
 				failure = walk(child, true, true, depth+1, questions)

@@ -88,7 +88,7 @@ func TestOpenAIDecisionsGatewayRoutesRedactsAndObservesUsage(t *testing.T) {
 					test.wantAuth(t, request.Header)
 				}
 				writer.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(writer, `{"id":"dec-1","model":"decision-deployment","answers":{"tier":{"type":"choice","choice":"broken","probabilities":{"broken":0.9,"fine":0.1},"confidence":0.9}},"usage":{"input_tokens":1000000,"output_tokens":0,"total_tokens":1000000}}`)
+				_, _ = io.WriteString(writer, `{"id":"dec-1","model":"decision-deployment","answers":[{"name":"tier","type":"choice","choice":"broken","probabilities":[{"value":"broken","probability":0.9},{"value":"fine","probability":0.1}],"confidence":0.9}],"usage":{"input_tokens":1000000,"input_tokens_details":{"cached_tokens":200000,"cache_write_tokens":0},"output_tokens":0,"total_tokens":1000000}}`)
 			}))
 			defer server.Close()
 
@@ -115,7 +115,10 @@ func TestOpenAIDecisionsGatewayRoutesRedactsAndObservesUsage(t *testing.T) {
 			}
 			table, err := pricing.NewTable([]pricing.Rule{{
 				Identity: pricing.Identity{ChannelID: string(test.channelID), ModelID: "decision-deployment"},
-				Prices:   pricing.Prices{Input: pricing.Price{NanoUSDPerMillion: 100_000_000, Set: true}},
+				Prices: pricing.Prices{
+					Input:     pricing.Price{NanoUSDPerMillion: 100_000_000, Set: true},
+					CacheRead: pricing.Price{NanoUSDPerMillion: 10_000_000, Set: true},
+				},
 			}})
 			if err != nil {
 				t.Fatal(err)
@@ -123,7 +126,7 @@ func TestOpenAIDecisionsGatewayRoutesRedactsAndObservesUsage(t *testing.T) {
 			handler.priceTables = &mutableGatewayPriceTableProvider{table: table}
 
 			request := httptest.NewRequest(http.MethodPost, "/v1/decisions", strings.NewReader(
-				`{"model":"public","input":"Order order-sentinel arrived cracked.","questions":{"tier":{"type":"choice","instructions":"Is order-sentinel broken?","criteria":{"broken":"order-sentinel is broken","fine":""}}}}`,
+				`{"model":"public","input":"Order order-sentinel arrived cracked.","questions":[{"name":"tier","type":"choice","instructions":"Is order-sentinel broken?","choices":[{"value":"broken","description":"order-sentinel is broken"},{"value":"fine"}]}]}`,
 			))
 			request.Header.Set("Authorization", "Bearer gl-client")
 			response := httptest.NewRecorder()
@@ -144,8 +147,8 @@ func TestOpenAIDecisionsGatewayRoutesRedactsAndObservesUsage(t *testing.T) {
 				t.Fatalf("events = %#v", events)
 			}
 			observation := events[0].Usage
-			if observation.Result.State != usage.StateComplete || observation.Result.Tokens.UncachedInput != 1_000_000 ||
-				observation.Pricing.EstimatedCostNanoUSD != 100_000_000 || observation.Pricing.CostState != string(pricing.CostStatePriced) {
+			if observation.Result.State != usage.StateComplete || observation.Result.Tokens != (usage.Tokens{UncachedInput: 800_000, CacheRead: 200_000}) ||
+				observation.Pricing.EstimatedCostNanoUSD != 82_000_000 || observation.Pricing.CostState != string(pricing.CostStatePriced) {
 				t.Fatalf("usage = %#v", observation)
 			}
 		})

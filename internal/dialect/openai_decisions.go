@@ -1,6 +1,8 @@
 package dialect
 
 import (
+	"fmt"
+
 	"gpt-load/internal/execution"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/usage"
@@ -41,7 +43,22 @@ func (*OpenAIDecisions) RewriteResponseModel(body []byte, model string) ([]byte,
 }
 
 func (*OpenAIDecisions) ExtractUsage(body []byte) (usage.Result, error) {
-	return extractDecisionsUsage(body, []string{"input_tokens", "prompt_tokens"}, []string{"output_tokens", "completion_tokens"})
+	root, err := decodeJSONObject(body)
+	if err != nil {
+		return usage.Result{}, fmt.Errorf("decode OpenAI Decisions usage response")
+	}
+	patch, _ := openAITokenUsagePatch(root, "input_tokens", "output_tokens")
+	// 延续决策协议的完整性约束，计数无效或总量矛盾时不据此估价。
+	if !usageIntegerUsable(patch.Diagnostics) || patch.Diagnostics.Has(usage.DiagnosticInconsistentTotal) {
+		return usage.Result{State: usage.StateMissing, Diagnostics: patch.Diagnostics}, nil
+	}
+	patch.Final = patch.UncachedInput != nil && patch.Output != nil
+	var accumulator usage.Accumulator
+	if err := accumulator.ReplaceSnapshot(patch); err != nil {
+		return usage.Result{}, fmt.Errorf("normalize OpenAI Decisions usage response")
+	}
+	result, _ := accumulator.Finalize(true)
+	return result, nil
 }
 
 func (*OpenAIDecisions) NewUsageStreamExtractor() UsageStreamExtractor {

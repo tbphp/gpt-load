@@ -47,7 +47,7 @@ func standardRequest(
 	case protocol.OpenAIDecisions:
 		selected = NewOpenAIDecisions()
 		request.Path = openAIDecisionsPath
-		body = map[string]any{"model": model, "input": "", "questions": map[string]any{}}
+		body = map[string]any{"model": model, "input": "", "questions": []any{}}
 	case protocol.Rerank:
 		selected = NewRerank()
 		request.Path = rerankPath
