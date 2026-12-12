@@ -42,7 +42,7 @@ import {
   type ParameterRuleDraft,
   type ParameterValueType,
 } from './parameter-rule-draft'
-import { matchesModel } from '@modern/components/ui/model-match'
+import { countMatchingModels } from '@shared/model-match'
 
 const isMobile = useMobileLayout()
 const props = defineProps<{
@@ -278,10 +278,7 @@ function fieldError(
   return code ? t('parameterRules.errors.' + code) : undefined
 }
 function modelDescription(row: ParameterRuleDraft): string {
-  const pattern = row.model.trim()
-  const count = results.value.get(row.key)?.modelError
-    ? 0
-    : modelNames.value.filter((name) => matchesModel(name, pattern)).length
+  const count = countMatchingModels(modelNames.value, row.model) ?? 0
   return t('parameterRules.matches', { count: n(count) })
 }
 defineExpose({
