@@ -1,4 +1,5 @@
 import {
+  isDefaultReasoningLevel,
   modelInputModalities,
   modelProfileFields,
   modelServiceTiers,
@@ -99,7 +100,8 @@ export function modelProfileDraftErrors(
     if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))
       errors.auto_compact_token_limit = 'invalidAutoCompactTokenLimit'
   }
-  if (draft.custom.supported_reasoning_levels && !draft.values.supported_reasoning_levels.length)
+  const hasDefaultLevel = draft.values.supported_reasoning_levels.some(isDefaultReasoningLevel)
+  if (draft.custom.supported_reasoning_levels && !hasDefaultLevel)
     errors.supported_reasoning_levels = 'invalidReasoningLevels'
   if (
     draft.custom.input_modalities &&
@@ -117,8 +119,9 @@ export function modelProfileDraftErrors(
   )
     errors.service_tiers = 'invalidServiceTiers'
   if (
-    draft.values.supported_reasoning_levels.length &&
+    hasDefaultLevel &&
     (draft.values.default_reasoning_level === '' ||
+      !isDefaultReasoningLevel(draft.values.default_reasoning_level) ||
       !draft.values.supported_reasoning_levels.includes(draft.values.default_reasoning_level))
   )
     errors.default_reasoning_level = 'invalidDefaultReasoningLevel'

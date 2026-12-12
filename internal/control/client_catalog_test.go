@@ -271,6 +271,10 @@ func TestClientCatalogPersistsMetadataAndValidatesDefaultReasoning(t *testing.T)
 	}
 	for _, invalid := range []string{
 		`{"default_reasoning_level":"none"}`,
+		`{"default_reasoning_level":"ultra"}`,
+		`{"default_reasoning_level":"persistent","supported_reasoning_levels":["high","persistent"]}`,
+		`{"supported_reasoning_levels":["ultra"]}`,
+		`{"supported_reasoning_levels":["high","persistent"]}`,
 		`{"default_reasoning_level":"high","supported_reasoning_levels":["low"]}`,
 		`{"default_service_tier":"priority"}`,
 	} {

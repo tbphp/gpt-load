@@ -194,18 +194,15 @@ func (s *CodexWSSession) ExecuteTurn(ctx context.Context, payload json.RawMessag
 		turnCtx, cancel = context.WithTimeout(ctx, s.options.TurnTimeout)
 	}
 	hasReasoningOverride := false
-	// 支持更新的原生 Responses 路径由 CPA 原样保留配置。
-	if modelcatalog.SupportsReasoningUpdates(model) {
+	supportsUpdates := modelcatalog.SupportsReasoningUpdates(model)
+	if supportsUpdates || modelcatalog.SupportsPersistent(model) {
+		// 不支持原生更新的模型由 CPA 把最后一次变档折入本轮请求，不跨轮继承。
+		effort, updated := thinking.ExtractCodexUsageEffort(payload)
+		hasReasoningOverride = supportsUpdates && updated
 		// 档位会跨轮次保存，不能引用调用者随后可能清理或复用的请求体。
-		result.AppliedReasoningEffort = strings.Clone(thinking.ExtractTranslatedReasoningEffort(payload, ProviderCodex))
+		result.AppliedReasoningEffort = strings.Clone(effort)
 		result.AppliedReasoningMode, result.AppliedReasoningBudgetTokens = extractReasoningDetails(payload, ProviderCodex)
-		gjson.GetBytes(payload, "input").ForEach(func(_, item gjson.Result) bool {
-			if item.Get("type").String() == "configuration_update" {
-				hasReasoningOverride = true
-			}
-			return true
-		})
-		if !hasReasoningOverride && s.lastOverride && previous != "" && previous == s.lastResponseID && model == s.lastModel {
+		if supportsUpdates && !updated && s.lastOverride && previous != "" && previous == s.lastResponseID && model == s.lastModel {
 			result.AppliedReasoningEffort = s.lastEffort
 			hasReasoningOverride = true
 		}

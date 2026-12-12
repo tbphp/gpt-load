@@ -3,6 +3,7 @@ import { RotateCcw } from '@lucide/vue'
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  isDefaultReasoningLevel,
   modelReasoningLevels,
   modelInputModalities,
   modelServiceTiers,
@@ -46,12 +47,21 @@ const labels = {
   service_tiers: 'serviceTiers',
 } as const
 const choiceGroups = computed(() => [
-  { field: 'supported_reasoning_levels' as const, options: modelReasoningLevels },
+  {
+    field: 'supported_reasoning_levels' as const,
+    options: modelReasoningLevels.filter(
+      (level) =>
+        level !== 'persistent' ||
+        props.profile.automatic.supported_reasoning_levels.includes(level),
+    ),
+  },
   { field: 'input_modalities' as const, options: modelInputModalities },
   { field: 'service_tiers' as const, options: modelServiceTiers },
 ])
 const reasoningOptions = computed(() =>
-  draft.value.values.supported_reasoning_levels.map((value) => ({ value, label: value })),
+  draft.value.values.supported_reasoning_levels
+    .filter(isDefaultReasoningLevel)
+    .map((value) => ({ value, label: value })),
 )
 function value(field: (typeof textFields)[number]): string {
   if (field !== 'auto_compact_token_limit' || draft.value.custom[field])
@@ -112,11 +122,7 @@ function toggle(
   else draft.value.values[field] = modelServiceTiers.filter((item) => values.has(item))
 }
 function defaultReasoning(value: string): void {
-  if (
-    props.disabled ||
-    !draft.value.values.supported_reasoning_levels.some((level) => level === value)
-  )
-    return
+  if (props.disabled || !reasoningOptions.value.some((option) => option.value === value)) return
   draft.value.custom.default_reasoning_level = true
   draft.value.values.default_reasoning_level = value as ModelReasoningLevel
 }

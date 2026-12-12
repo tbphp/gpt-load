@@ -3,6 +3,7 @@ package clientcatalog
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"gpt-load/internal/catalog"
@@ -10,6 +11,40 @@ import (
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/state"
 )
+
+func TestCatalogOnlyOffersPersistentToSupportedClients(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	snapshot := &state.ConfigSnapshot{ExecutionCandidates: state.ExecutionCandidateIndex{
+		protocol.OpenAIResponses: {execution.OperationResponsesCreate: {model: {{GroupID: 1}}}},
+	}}
+	for _, tc := range []struct {
+		version    string
+		persistent bool
+	}{
+		{"0.176.9", false}, {"0.177.0", true}, {"0.177.3", true}, {"1.0.0", true}, {"unknown", false},
+	} {
+		result, err := Build(snapshot, state.AccessKeyView{}, tc.version, LimitBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Models []struct {
+				Levels  []struct{ Effort string } `json:"supported_reasoning_levels"`
+				Default string                    `json:"default_reasoning_level"`
+			} `json:"models"`
+		}
+		if err := json.Unmarshal(result.Body, &wire); err != nil || len(wire.Models) != 1 {
+			t.Fatalf("client %s: invalid model list: %v", tc.version, err)
+		}
+		var levels []string
+		for _, level := range wire.Models[0].Levels {
+			levels = append(levels, level.Effort)
+		}
+		if slices.Contains(levels, "persistent") != tc.persistent || !slices.Contains(levels, "ultra") || wire.Models[0].Default != "low" {
+			t.Errorf("client %s: levels=%v default=%q", tc.version, levels, wire.Models[0].Default)
+		}
+	}
+}
 
 func TestCatalogBudgetCountsActualEscapedJSONAndKeepsMaximalPrefix(t *testing.T) {
 	for _, version := range []string{"0.159.2", "0.154.0"} {

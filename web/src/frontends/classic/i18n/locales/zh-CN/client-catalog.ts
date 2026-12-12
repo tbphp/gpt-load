@@ -23,7 +23,7 @@ export default {
       invalidDescription: '模型说明过长，请缩短后重试。',
       invalidContextWindow: '请输入正的安全整数。',
       invalidAutoCompactTokenLimit: '请输入正的安全整数。',
-      invalidReasoningLevels: '请至少选择一个思考等级。',
+      invalidReasoningLevels: '请至少选择一个普通思考等级，Ultra 和 Persistent 不计入。',
       invalidModalities: '输入类型必须包含文本。',
       invalidServiceTiers: '请选择有效的服务档位。',
       invalidDefaultReasoningLevel: '默认思考等级必须在已选等级中。',

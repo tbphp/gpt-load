@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	"github.com/tidwall/gjson"
 )
 
@@ -78,6 +80,71 @@ func TestCodexCapabilityPreservesUpdatesAcrossTurns(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexWSPersistentEffortIsFoldedPerTurn(t *testing.T) {
+	// GPT-6.3 Astra 会把 configuration_update 折入当轮请求，下一轮不应继承。
+	turns := []struct{ body, want string }{
+		{`{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"},"input":[{"role":"user","content":"first"}]}`, "disabled"},
+		{`{"model":"gpt-6.3-astra","previous_response_id":"r0","reasoning":{"effort":"high"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}},{"role":"user","content":"second"}]}`, "disabled"},
+		{`{"model":"gpt-6.3-astra","previous_response_id":"r1","reasoning":{"effort":"high"},"input":[{"role":"user","content":"third"}]}`, "high"},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		for i, turn := range turns {
+			_, b, err := conn.ReadMessage()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if got := gjson.GetBytes(b, "reasoning.effort").String(); got != turn.want || gjson.GetBytes(b, "input.0.role").String() != "user" {
+				t.Errorf("turn %d: effort=%q, want %q with update folded", i, got, turn.want)
+			}
+			if err = conn.WriteMessage(websocket.TextMessage, wsCompleted(fmt.Sprintf("r%d", i))); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+		_, _, _ = conn.ReadMessage()
+	}))
+	defer server.Close()
+	session := wsTestSession(t, server.URL)
+	for i, turn := range turns {
+		result, err := session.ExecuteTurn(t.Context(), []byte(turn.body), nil)
+		if err != nil {
+			t.Fatalf("turn %d: %v", i, err)
+		}
+		if result.AppliedReasoningEffort != turn.want {
+			t.Errorf("turn %d applied effort=%q, want %q", i, result.AppliedReasoningEffort, turn.want)
+		}
+	}
+}
+
+func TestCodexPersistentRequiresSupportedResponsesWireEffort(t *testing.T) {
+	transport := environmentRoundTripperFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("invalid effort reached upstream")
+		return nil, errors.New("unexpected dispatch")
+	})
+	ctx := context.WithValue(t.Context(), "cliproxy.roundtripper", http.RoundTripper(transport))
+	for _, tc := range []struct{ model, format, payload string }{
+		{"gpt-6.3-astra", "openai-response", `{"model":"gpt-6.3-astra","reasoning":{"effort":"persistent"},"input":"hello"}`},
+		{"gpt-6.2-astra", "openai-response", `{"model":"gpt-6.2-astra","reasoning":{"effort":"disabled"},"input":"hello"}`},
+		{"gpt-6.3-astra", "openai", `{"model":"gpt-6.3-astra","reasoning_effort":"disabled","messages":[{"role":"user","content":"hello"}]}`},
+	} {
+		_, err := NewCodexHTTPExecutor().ExecuteCanonical(ctx, "test", CodexCredential{Type: ProviderCodex, AccessToken: "synthetic", AccountID: "synthetic"}, ExecuteRequest{
+			Model: tc.model, Format: tc.format, Payload: []byte(tc.payload),
+		})
+		var failure *thinking.ThinkingError
+		if !errors.As(err, &failure) || failure.Code != thinking.ErrLevelNotSupported {
+			t.Errorf("%s %s: expected unsupported effort, got %v", tc.model, tc.format, err)
+		}
+	}
+}
+
 func TestCodexCredentialPreservesPlan(t *testing.T) {
 	c, e := ParseCodexCredentialJSON([]byte(`{"type":"codex","access_token":"access","refresh_token":"refresh","account_id":"account","plan_type":"pro"}`))
 	if e != nil {

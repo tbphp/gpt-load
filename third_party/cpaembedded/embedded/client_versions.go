@@ -14,6 +14,6 @@ const (
 
 	claudeUserAgent          = "claude-cli/" + ClaudeClientVersion + " (external, cli)"
 	claudeBootstrapUserAgent = "claude-code/" + ClaudeClientVersion
-	// cl 取自 CPA v8.1.22 为 Hub 2.39.0 记录的 changelist，须随版本一起核对。
+	// cl 取自 CPA v8.1.23 为 Hub 2.39.0 记录的 changelist，须随版本一起核对。
 	antigravityUserAgent = "antigravity/hub/" + AntigravityClientVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=1038497264)"
 )

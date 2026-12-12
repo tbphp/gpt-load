@@ -52,7 +52,9 @@ export function useClientCatalogEditor() {
       const draft = drafts.value[profile.clientModel]
       if (!draft) return []
       const overrides = modelProfileDraftOverrides(draft)
-      return JSON.stringify(overrides) === JSON.stringify(profile.overrides)
+      // 旧的工作模式默认值会回退为普通等级，打开目录时不应视为用户编辑。
+      const initial = modelProfileDraftOverrides(createModelProfileDraft(profile))
+      return JSON.stringify(overrides) === JSON.stringify(initial)
         ? []
         : [{ client_model: profile.clientModel, overrides }]
     }),

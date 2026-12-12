@@ -33,12 +33,17 @@ var clientReasoningLevels = func() map[string][]string {
 	result := make(map[string][]string, len(catalog.Models))
 	for _, model := range catalog.Models {
 		for _, level := range model.Levels {
+			// Persistent 由 CPA 的 thinking.modes 校验，Responses 实际传 disabled。
+			// 保留 ultra 以兼容直接设置 reasoning_effort 的 Chat 客户端。
+			if level.Effort == "persistent" {
+				continue
+			}
 			result[model.Slug] = append(result[model.Slug], level.Effort)
 		}
 	}
 	return result
 }()
 
-// ReasoningLevels returns the official client contract for an exact model match.
+// ReasoningLevels returns the wire levels registered with CPA for an exact model match.
 // Unmatched models retain CPA's own level metadata.
 func ReasoningLevels(model string) []string { return slices.Clone(clientReasoningLevels[model]) }

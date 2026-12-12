@@ -4,6 +4,7 @@ package clientcatalog
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -114,6 +115,9 @@ func Build(snapshot *state.ConfigSnapshot, key state.AccessKeyView, version stri
 		return Result{}, fmt.Errorf("client model catalog budget too small")
 	}
 	result.SelectedBytes = int64(len(result.Body) + 2)
+	// 0.159.2 起 base_instructions 可省略，0.177.0 起支持 Persistent 的时间预算。
+	useMessages := clientVersionAtLeast(version, [3]int{0, 159, 2})
+	usePersistent := clientVersionAtLeast(version, [3]int{0, 177, 0})
 	full := false
 	for index, name := range Selected(snapshot, key) {
 		overrides := snapshot.ClientModelOverrides[name]
@@ -121,12 +125,19 @@ func Build(snapshot *state.ConfigSnapshot, key state.AccessKeyView, version stri
 		if snapshot.AutoModels != nil {
 			_, fallback = snapshot.AutoModels.Lookup(name)
 		}
-		model, _, _, err := catalog.BuildCodexCatalogModel(name, index, overrides, fallback)
+		model, _, effective, err := catalog.BuildCodexCatalogModel(name, index, overrides, fallback)
 		if err != nil {
 			return Result{}, err
 		}
-		if usesModelMessages(version) {
+		if useMessages {
 			delete(model, "base_instructions")
+		}
+		if i := slices.Index(effective.SupportedReasoningLevels, "persistent"); !usePersistent && i >= 0 {
+			levels, ok := model["supported_reasoning_levels"].([]any)
+			if !ok || i >= len(levels) {
+				return Result{}, fmt.Errorf("invalid reasoning levels for model %q", name)
+			}
+			model["supported_reasoning_levels"] = slices.Delete(levels, i, i+1)
 		}
 		item, err := json.Marshal(model)
 		if err != nil {
@@ -154,7 +165,7 @@ func Build(snapshot *state.ConfigSnapshot, key state.AccessKeyView, version stri
 	return result, nil
 }
 
-func usesModelMessages(clientVersion string) bool {
+func clientVersionAtLeast(clientVersion string, minimum [3]int) bool {
 	parts := strings.Split(clientVersion, ".")
 	if len(parts) != 3 {
 		return false
@@ -167,11 +178,5 @@ func usesModelMessages(clientVersion string) bool {
 		}
 		version[index] = parsed
 	}
-	// 0.159.2 的客户端契约已将 base_instructions 变为可选的旧字段。
-	for index, minimum := range [3]int{0, 159, 2} {
-		if version[index] != minimum {
-			return version[index] > minimum
-		}
-	}
-	return true
+	return slices.Compare(version[:], minimum[:]) >= 0
 }
