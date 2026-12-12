@@ -162,6 +162,11 @@ func executeRequestToBridge(value ExecuteRequest) cpaembedded.ExecuteRequest {
 	}
 }
 
+// CreditBalanceExhausted 判断上游是否明确拒绝了该凭据的付费额度。
+func CreditBalanceExhausted(status int, reason string) bool {
+	return cpaembedded.AntigravityCreditBalanceExhausted(status, reason)
+}
+
 func normalizeExecutionError(err error) error {
 	if err == nil {
 		return nil

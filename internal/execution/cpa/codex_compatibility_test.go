@@ -37,6 +37,12 @@ func TestCodexUpgradePreservesQuotaAndRejectionPolicy(t *testing.T) {
 			wantScope: execution.ErrorScopeModel, wantReplay: true, wantEffect: health.EffectCooldownModel,
 		},
 		{
+			name: "subscription sharing quota applies to the account", status: http.StatusTooManyRequests,
+			errorJSON:  `{"type":"invalid_request_error","code":"subscription_sharing_usage_limit_exceeded","resets_in_seconds":60}`,
+			wantStatus: http.StatusTooManyRequests, wantHint: execution.FailureHintRateLimited,
+			wantScope: execution.ErrorScopeCredential, wantEffect: health.EffectCooldownCredential,
+		},
+		{
 			name: "model capacity code is not quota exhaustion", stream: true, status: http.StatusOK,
 			errorJSON:  `{"type":"server_error","code":"model_at_capacity","message":"model_at_capacity"}`,
 			wantStatus: http.StatusTooManyRequests, wantHint: execution.FailureHintCandidateUnavailable,

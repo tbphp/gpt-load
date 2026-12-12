@@ -71,6 +71,7 @@ type CodexWSError struct {
 	RetryAfter         time.Duration
 	DispatchState      string
 	TransientRateLimit bool
+	CredentialScoped   bool
 	cause              error
 }
 
@@ -330,6 +331,8 @@ func (s *CodexWSSession) ExecuteTurn(ctx context.Context, payload json.RawMessag
 		if errors.As(executionErr, &status) {
 			failure.HTTPStatus = status.StatusCode()
 		}
+		var scoped interface{ IsCredentialScoped() bool }
+		failure.CredentialScoped = errors.As(executionErr, &scoped) && scoped.IsCredentialScoped()
 		var transient cliproxyexecutor.TransientRateLimitError
 		if errors.As(executionErr, &transient) {
 			failure.TransientRateLimit = transient.IsTransientRateLimit()

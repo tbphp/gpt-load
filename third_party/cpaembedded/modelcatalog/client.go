@@ -7,12 +7,12 @@ import (
 )
 
 // ClientVersion identifies the official Codex contract shared by the gateway and CPA.
-const ClientVersion = "0.174.0"
-const ClientSHA256 = "d50b6749506d97e5f334dbabcb666eb1689f423cf3e88cfabdcf3c536b873068"
+const ClientVersion = "0.177.3"
+const ClientSHA256 = "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb"
 
-// Source: openai/codex rust-v0.174.0, codex-rs/models-manager/models.json.
+// Source: openai/codex rust-v0.177.3, codex-rs/models-manager/models.json.
 //
-//go:embed codex_client_models_0.174.0.json
+//go:embed codex_client_models_0.177.3.json
 var clientSnapshot []byte
 
 // ClientJSON returns an independent copy of the pinned client template snapshot.

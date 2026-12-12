@@ -363,9 +363,10 @@ func (*antigravityProviderBridge) ClassifyError(
 		kind = execution.ErrorKindTransport
 	}
 	typeValue, codeValue := antigravityErrorTypeCode(err)
+	creditExhausted := antigravity.CreditBalanceExhausted(status, codeValue)
 	evidence := &execution.ErrorEvidence{
 		Kind: kind, StatusCode: status, Type: typeValue, Code: codeValue,
-		Summary: antigravityProviderErrorSummary(status, typeValue, codeValue),
+		Summary: antigravityProviderErrorSummary(status, typeValue, creditExhausted),
 	}
 	var retry interface{ RetryAfter() *time.Duration }
 	if errors.As(err, &retry) && retry != nil {
@@ -380,7 +381,7 @@ func (*antigravityProviderBridge) ClassifyError(
 	case status == http.StatusForbidden:
 		evidence.Hint = execution.FailureHintCandidateUnavailable
 		evidence.ReplaySafety = execution.ReplaySafetyRejectedBeforeProcessing
-	case status == http.StatusTooManyRequests && strings.EqualFold(codeValue, "INSUFFICIENT_G1_CREDITS_BALANCE"):
+	case creditExhausted:
 		evidence.Hint = execution.FailureHintRateLimited
 		evidence.ReplaySafety = execution.ReplaySafetyRejectedBeforeProcessing
 	case requestScopedFailure(err):
@@ -391,19 +392,19 @@ func (*antigravityProviderBridge) ClassifyError(
 		evidence.Hint = execution.FailureHintHostError
 	}
 	annotateProviderErrorEvidence(evidence, err)
-	if status == http.StatusTooManyRequests && strings.EqualFold(codeValue, "INSUFFICIENT_G1_CREDITS_BALANCE") {
+	if creditExhausted {
 		evidence.ScopeHint = execution.ErrorScopeCredential
 	}
 	return status, evidence
 }
 
-func antigravityProviderErrorSummary(status int, typeValue, codeValue string) string {
+func antigravityProviderErrorSummary(status int, typeValue string, creditExhausted bool) string {
 	switch {
 	case status == http.StatusUnauthorized:
 		return "Antigravity authorization was rejected"
 	case status == http.StatusForbidden:
 		return "Antigravity access was denied"
-	case status == http.StatusTooManyRequests && strings.EqualFold(codeValue, "INSUFFICIENT_G1_CREDITS_BALANCE"):
+	case creditExhausted:
 		return "Antigravity Google One AI credits are unavailable"
 	case status == http.StatusTooManyRequests:
 		return "Antigravity upstream rate limit was reached"

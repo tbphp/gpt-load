@@ -51,6 +51,7 @@ type WSError struct {
 	RetryAfter         time.Duration
 	DispatchState      string
 	TransientRateLimit bool
+	CredentialScoped   bool
 	cause              error
 }
 
@@ -129,6 +130,7 @@ func wsErrorFromBridge(err error) error {
 			Code: failure.Code, UpstreamType: failure.UpstreamType, UpstreamCode: failure.UpstreamCode,
 			HTTPStatus: failure.HTTPStatus, RetryAfter: failure.RetryAfter,
 			TransientRateLimit: failure.TransientRateLimit,
+			CredentialScoped:   failure.CredentialScoped,
 			DispatchState:      failure.DispatchState, cause: failure.Unwrap(),
 		}
 	}

@@ -376,10 +376,12 @@ func TestCodexWSSessionPreservesTransientCapacity(t *testing.T) {
 
 func TestCodexWSSessionPreservesUsageLimitRetryAfter(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		payload string
+		name             string
+		payload          string
+		credentialScoped bool
 	}{
 		{name: "error event", payload: `{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"quota exhausted","resets_in_seconds":7200}}`},
+		{name: "subscription sharing limit", credentialScoped: true, payload: `{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"subscription_sharing_usage_limit_exceeded","resets_in_seconds":7200}}`},
 		{name: "failed response", payload: `{"type":"response.failed","response":{"id":"resp_failed","status":"failed","error":{"type":"usage_limit_reached","message":"quota exhausted","resets_in_seconds":7200}}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -399,9 +401,13 @@ func TestCodexWSSessionPreservesUsageLimitRetryAfter(t *testing.T) {
 			defer server.Close()
 			session := wsTestSession(t, server.URL)
 			_, err := session.ExecuteTurn(context.Background(), json.RawMessage(`{"model":"gpt-5","input":"hello"}`), nil)
+			wantType := "usage_limit_reached"
+			if test.credentialScoped {
+				wantType = "invalid_request_error"
+			}
 			var failure *CodexWSError
 			if !errors.As(err, &failure) || failure.HTTPStatus != http.StatusTooManyRequests ||
-				failure.UpstreamType != "usage_limit_reached" || failure.RetryAfter != 2*time.Hour {
+				failure.UpstreamType != wantType || failure.CredentialScoped != test.credentialScoped || failure.RetryAfter != 2*time.Hour {
 				t.Fatalf("usage-limit metadata was lost: error=%v failure=%+v", err, failure)
 			}
 		})
@@ -1134,8 +1140,8 @@ func TestCodexWSSessionPreservesDoneErrorCode(t *testing.T) {
 }
 
 func TestCodexWSSessionFixedIdentity(t *testing.T) {
-	const wantUA = "codex-tui/0.174.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.174.0)"
-	for _, model := range []string{"gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-5.6-luna", "gpt-5.5"} {
+	const wantUA = "codex-tui/0.177.3 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.177.3)"
+	for _, model := range []string{"gpt-6.3-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-5.6-luna", "gpt-5.5"} {
 		for _, test := range []struct {
 			name        string
 			headers     http.Header
@@ -1155,7 +1161,7 @@ func TestCodexWSSessionFixedIdentity(t *testing.T) {
 				var handshakes atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					handshakes.Add(1)
-					if r.Header.Get("Version") != "0.174.0" || r.Header.Get("User-Agent") != wantUA {
+					if r.Header.Get("Version") != "0.177.3" || r.Header.Get("User-Agent") != wantUA {
 						t.Errorf("handshake identity: version=%q UA=%q", r.Header.Get("Version"), r.Header.Get("User-Agent"))
 					}
 					if r.Header.Get("Authorization") != "Bearer test-access" {

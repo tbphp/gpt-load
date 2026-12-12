@@ -38,7 +38,7 @@ func TestCodexGatewayLogsFinalReasoningEffort(t *testing.T) {
 				ChannelRegistry: channel.NewRegistry(),
 				Groups: []state.GroupConfig{{
 					ID: row.GroupID, Name: "codex", ChannelID: channel.Codex, ConnectionType: "subscription",
-					Params: json.RawMessage(`{}`), Models: []state.ModelConfig{{ID: "gpt-6-astra"}}, Enabled: true,
+					Params: json.RawMessage(`{}`), Models: []state.ModelConfig{{ID: "gpt-6-astra"}, {ID: "gpt-6.3-astra"}}, Enabled: true,
 				}},
 				Credentials: []state.CredentialConfig{{
 					ID: ref.ID, GroupID: ref.GroupID, Version: ref.Version, IdentityGeneration: ref.IdentityGeneration,
@@ -60,11 +60,13 @@ func TestCodexGatewayLogsFinalReasoningEffort(t *testing.T) {
 				t.Fatal(err)
 			}
 			for index, test := range []struct {
+				model string
 				input string
 				want  string
 			}{
-				{`[{"role":"user","content":"hello"}]`, "high"},
-				{`[{"type":"configuration_update","reasoning":{"effort":"high"}},{"type":"configuration_update","reasoning":{"effort":"low"}},{"role":"user","content":"continue"}]`, "low"},
+				{"gpt-6-astra", `[{"role":"user","content":"hello"}]`, "high"},
+				{"gpt-6.3-astra", `[{"role":"user","content":"hello"}]`, "high"},
+				{"gpt-6-astra", `[{"type":"configuration_update","reasoning":{"effort":"high"}},{"type":"configuration_update","reasoning":{"effort":"low"}},{"role":"user","content":"continue"}]`, "low"},
 			} {
 				calls := 0
 				transport := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
@@ -73,15 +75,15 @@ func TestCodexGatewayLogsFinalReasoningEffort(t *testing.T) {
 					if err != nil {
 						return nil, err
 					}
-					if gjson.GetBytes(body, "reasoning.effort").String() != "high" || gjson.GetBytes(body, "input").Raw != test.input {
+					if gjson.GetBytes(body, "model").String() != test.model || gjson.GetBytes(body, "reasoning.effort").String() != "high" || gjson.GetBytes(body, "input").Raw != test.input {
 						t.Error("upstream baseline or configuration updates changed")
 					}
 					// 上游回显基准档位，日志仍须采用本轮配置更新后的档位。
-					response := `data: {"type":"response.completed","response":{"id":"resp_effort","object":"response","status":"completed","model":"gpt-6-astra","reasoning":{"effort":"high"},"output":[],"usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}` + "\n\n"
+					response := fmt.Sprintf(`data: {"type":"response.completed","response":{"id":"resp_effort","object":"response","status":"completed","model":%q,"reasoning":{"effort":"high"},"output":[],"usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}`, test.model) + "\n\n"
 					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(response)), Request: request}, nil
 				})
 				ctx := context.WithValue(t.Context(), "cliproxy.roundtripper", http.RoundTripper(transport))
-				body := fmt.Sprintf(`{"model":"gpt-6-astra","stream":%t,"reasoning":{"effort":"high"},"input":%s}`, stream, test.input)
+				body := fmt.Sprintf(`{"model":%q,"stream":%t,"reasoning":{"effort":"high"},"input":%s}`, test.model, stream, test.input)
 				request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)).WithContext(ctx)
 				request.Header.Set("Authorization", "Bearer gl-client")
 				request.Header.Set("Content-Type", "application/json")

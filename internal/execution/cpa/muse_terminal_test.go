@@ -76,6 +76,7 @@ func TestMuseGatewayPreservesStreamTerminal(t *testing.T) {
 					calls.Add(1)
 					w.Header().Set("Content-Type", "text/event-stream")
 					fmt.Fprintf(w, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"in_progress\",\"model\":%q,\"output\":[]}}\n\n", model)
+					fmt.Fprint(w, `data: {"type":"response.output_item.added","response_id":"resp_1","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","status":"in_progress","content":[]}}`, "\n\n")
 					io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"response_id\":\"resp_1\",\"output_index\":0,\"item_id\":\"msg_1\",\"content_index\":0,\"delta\":\"partial answer\"}\n\n")
 					if terminal == "missing" {
 						return
