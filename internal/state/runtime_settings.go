@@ -30,6 +30,7 @@ const (
 	SettingRouteStrategy                    = "route_strategy"
 	SettingBlacklistThreshold               = "blacklist_threshold"
 	SettingAffinityEnabled                  = "affinity_enabled"
+	SettingResetCreditPolicy                = "reset_credit_policy"
 	SettingCodexLiveMode                    = "codex_live_mode"
 	SettingResponsesWebsocketEnabled        = "responses_websocket_enabled"
 	SettingEmptyResponseRetry               = "empty_response_retry"
@@ -41,6 +42,52 @@ const (
 	SettingParameterOverrides               = "parameter_overrides"
 	SettingErrorRules                       = "error_rules"
 )
+
+type ResetCreditPolicy struct {
+	Mode    string `json:"mode"`
+	Percent int    `json:"percent"`
+	Window  string `json:"window"`
+	Minutes int    `json:"minutes"`
+}
+
+func defaultResetCreditPolicy() ResetCreditPolicy {
+	return ResetCreditPolicy{Mode: "manual", Percent: 1, Window: "weekly", Minutes: 10}
+}
+
+func parseResetCreditPolicy(value any) (ResetCreditPolicy, error) {
+	policy := defaultResetCreditPolicy()
+	fields, ok := value.(map[string]any)
+	if !ok || fields["mode"] == nil {
+		return policy, fmt.Errorf("reset_credit_policy requires a mode")
+	}
+	for key, raw := range fields {
+		var err error
+		switch key {
+		case "mode":
+			policy.Mode, _ = raw.(string)
+			switch policy.Mode {
+			case "manual", "quota", "expiry", "either":
+			default:
+				return policy, fmt.Errorf("invalid reset credit mode")
+			}
+		case "window":
+			policy.Window, _ = raw.(string)
+			if policy.Window != "weekly" && policy.Window != "five_hour" && policy.Window != "both" {
+				return policy, fmt.Errorf("invalid reset credit window")
+			}
+		case "percent":
+			policy.Percent, err = wholeNumberInRange(key, raw, 0, 99)
+		case "minutes":
+			policy.Minutes, err = wholeNumberInRange(key, raw, 1, int(math.MaxInt64/time.Minute))
+		default:
+			return policy, fmt.Errorf("unknown reset credit setting %q", key)
+		}
+		if err != nil {
+			return policy, err
+		}
+	}
+	return policy, nil
+}
 
 type CodexLiveMode string
 
@@ -81,6 +128,7 @@ type RuntimeSettings struct {
 	RouteStrategy                    RouteStrategy
 	BlacklistThreshold               int
 	AffinityEnabled                  bool
+	ResetCreditPolicy                ResetCreditPolicy
 	CodexLiveMode                    CodexLiveMode
 	ResponsesWebsocketEnabled        bool
 	EmptyResponseRetry               bool
@@ -98,6 +146,7 @@ type ResolvedGroupSettings struct {
 	HeaderRules               HeaderRules
 	BlacklistThreshold        int
 	AffinityEnabled           bool
+	ResetCreditPolicy         ResetCreditPolicy
 	CodexLiveMode             CodexLiveMode
 	ResponsesWebsocketEnabled bool
 	EmptyResponseRetry        bool
@@ -116,6 +165,7 @@ func DefaultRuntimeSettings() RuntimeSettings {
 		RouteStrategy:             RouteStrategyNativeFirst,
 		BlacklistThreshold:        3,
 		AffinityEnabled:           true,
+		ResetCreditPolicy:         defaultResetCreditPolicy(),
 		CodexLiveMode:             CodexLiveDirect,
 		ResponsesWebsocketEnabled: true,
 		EmptyResponseRetry:        false,
@@ -140,6 +190,7 @@ func IsRuntimeSettingKey(key string) bool {
 		SettingRouteStrategy,
 		SettingBlacklistThreshold,
 		SettingAffinityEnabled,
+		SettingResetCreditPolicy,
 		SettingCodexLiveMode,
 		SettingResponsesWebsocketEnabled,
 		SettingEmptyResponseRetry,
@@ -239,6 +290,12 @@ func ResolveRuntimeSettings(settings config.Settings) (RuntimeSettings, error) {
 				return RuntimeSettings{}, err
 			}
 			resolved.AffinityEnabled = value
+		case SettingResetCreditPolicy:
+			parsed, err := parseResetCreditPolicy(value)
+			if err != nil {
+				return RuntimeSettings{}, err
+			}
+			resolved.ResetCreditPolicy = parsed
 		case SettingCodexLiveMode:
 			parsed, err := parseCodexLiveMode(value)
 			if err != nil {
@@ -314,6 +371,7 @@ func ResolveGroupRuntimeSettings(
 		HeaderRules:               cloneHeaderRules(base.HeaderRules),
 		BlacklistThreshold:        base.BlacklistThreshold,
 		AffinityEnabled:           base.AffinityEnabled,
+		ResetCreditPolicy:         base.ResetCreditPolicy,
 		CodexLiveMode:             base.CodexLiveMode,
 		ResponsesWebsocketEnabled: base.ResponsesWebsocketEnabled,
 		EmptyResponseRetry:        base.EmptyResponseRetry,
@@ -365,6 +423,12 @@ func ResolveGroupRuntimeSettings(
 				return ResolvedGroupSettings{}, err
 			}
 			resolved.AffinityEnabled = parsed
+		case SettingResetCreditPolicy:
+			parsed, err := parseResetCreditPolicy(value)
+			if err != nil {
+				return ResolvedGroupSettings{}, err
+			}
+			resolved.ResetCreditPolicy = parsed
 		case SettingCodexLiveMode:
 			parsed, err := parseCodexLiveMode(value)
 			if err != nil {
@@ -424,6 +488,9 @@ func ValidateRuntimeSetting(key string, value any) error {
 		return err
 	case SettingGlobalConcurrencyLimit, SettingDefaultAccessKeyConcurrencyLimit, SettingDefaultGroupConcurrencyLimit, SettingRetryCount, SettingBlacklistThreshold:
 		_, err := nonNegativeWholeNumber(key, value)
+		return err
+	case SettingResetCreditPolicy:
+		_, err := parseResetCreditPolicy(value)
 		return err
 	case SettingCodexLiveMode:
 		_, err := parseCodexLiveMode(value)

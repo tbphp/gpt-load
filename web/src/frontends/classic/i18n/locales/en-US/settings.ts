@@ -78,6 +78,10 @@ export default {
       },
       routeStrategyHelp:
         'Native first favors native capabilities. Weighted mix lets native and converted candidates compete by effective weight; conversion may differ in capabilities. Request affinity still applies, so traffic shares are not guaranteed.',
+      reset_credit_policy: 'Reset credit policy',
+      resetCreditHelp:
+        'Any selected quota or expiry threshold can trigger a reset. Simultaneous triggers spend only one credit.',
+      resetCreditManual: 'Manual',
       codex_live_mode: 'Live voice',
       liveModes: { off: 'Off', direct: 'Direct to upstream', relay: 'Gateway relay' },
       liveModeHelp:

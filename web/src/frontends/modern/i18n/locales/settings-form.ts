@@ -53,6 +53,7 @@ export const zhCN = {
     global_concurrency_limit: '全局并发上限',
     default_access_key_concurrency_limit: '访问密钥默认并发上限',
     default_group_concurrency_limit: '分组默认并发上限',
+    reset_credit_policy: '重置卡使用策略',
     codex_live_mode: '实时语音',
     request_redaction: '请求脱敏',
     jev: '决策模型公共配置',
@@ -82,6 +83,8 @@ export const zhCN = {
     default_access_key_concurrency_limit:
       '每个访问密钥独立继承此值，跨分组合计；密钥可单独覆盖。0 表示不限。',
     default_group_concurrency_limit: '每个分组独立继承此值；分组可单独覆盖。0 表示不限。',
+    reset_credit_policy:
+      '任一所选额度达到阈值或重置卡进入设定的到期倒计时即可触发。多个条件同时满足时只用一张卡。',
     codex_live_mode:
       '分组可覆盖此默认值。直连要求客户端能访问上游；中继需要配置公网媒体地址及 UDP 端口。关闭仅停用语音。',
     request_redaction: '配置发送给上游与决策模型的文本脱敏规则',
@@ -235,6 +238,7 @@ export const enUS = {
     global_concurrency_limit: 'Global concurrency limit',
     default_access_key_concurrency_limit: 'Default access key concurrency limit',
     default_group_concurrency_limit: 'Default group concurrency limit',
+    reset_credit_policy: 'Reset credit policy',
     codex_live_mode: 'Live voice',
     request_redaction: 'Request redaction',
     jev: 'Shared decision model configuration',
@@ -267,6 +271,8 @@ export const enUS = {
     default_group_concurrency_limit:
       'Each group inherits this limit independently and may override it. 0 means unlimited.',
 
+    reset_credit_policy:
+      'Any selected quota or expiry threshold can trigger a reset. Simultaneous triggers spend only one credit.',
     codex_live_mode:
       'Groups can override this default. Direct mode requires client access to upstream media. Relay mode requires a reachable media IP and UDP ports. Off disables voice only.',
     request_redaction: 'Configure text redaction for upstream providers and the decision model',
@@ -427,6 +433,7 @@ export const jaJP = {
     global_concurrency_limit: '全体の同時実行数上限',
     default_access_key_concurrency_limit: 'アクセスキーのデフォルト同時実行数上限',
     default_group_concurrency_limit: 'グループのデフォルト同時実行数上限',
+    reset_credit_policy: 'リセットカードの使用方針',
     codex_live_mode: 'リアルタイム音声',
     request_redaction: 'リクエストのマスキング',
     jev: '判定モデル共通設定',
@@ -459,6 +466,8 @@ export const jaJP = {
     default_group_concurrency_limit:
       '各グループが個別に継承する上限です。グループごとに上書きできます。0 は無制限です。',
 
+    reset_credit_policy:
+      '選択した枠の残量または期限までの時間がしきい値以下になると、複数の条件を同時に満たしてもカードを 1 枚だけ使用します。',
     codex_live_mode:
       'グループで既定値を上書きできます。直接接続はクライアントから上流への通信が必要です。中継には到達可能なメディア IP と UDP ポートが必要です。無効にしてもテキストは利用できます。',
     request_redaction: '上流と判定モデルに送信するテキストのマスキングルールを設定',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ResetCreditPolicyField from '@/components/config/ResetCreditPolicyField.vue'
 import { isValidGroupPriority } from '@shared/group-priority'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import AppSelect from '@/components/ui/AppSelect.vue'
@@ -796,6 +797,18 @@ onBeforeUnmount(() => {
               <p>{{ t('group.settings.runtime.description') }}</p>
             </header>
             <div class="group-settings__runtime">
+              <ResetCreditPolicyField
+                v-if="
+                  draft.connection_type === 'subscription' &&
+                  selectedChannel?.capabilities.credential_actions.includes('reset_credit')
+                "
+                :inherited="saved.effective.reset_credit_policy"
+                :model-value="draft.overrides.reset_credit_policy"
+                :label="t('settings.runtime.reset_credit_policy')"
+                :disabled="mutationPending"
+                @update:model-value="draft.overrides.reset_credit_policy = $event"
+                @inherit="delete draft.overrides.reset_credit_policy"
+              />
               <div v-if="draft.channel_id === 'codex'">
                 <AppSelect
                   :model-value="draft.overrides.codex_live_mode ?? ''"

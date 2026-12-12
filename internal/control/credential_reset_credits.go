@@ -41,8 +41,15 @@ type storedResetCreditResult struct {
 }
 
 type storedResetCreditRequest struct {
-	Request json.RawMessage `json:"request"`
+	Automatic bool            `json:"automatic,omitempty"`
+	Request   json.RawMessage `json:"request,omitempty"`
 }
+
+const (
+	automaticResetPending    = `{"automatic":true}`
+	automaticResetCooldown   = "RESET_CREDIT_COOLDOWN"
+	automaticResetRetryDelay = time.Minute
+)
 
 // ConsumeCredentialResetCredit idempotently consumes one provider reset credit
 // and returns the refreshed observation when it is immediately available.
@@ -51,6 +58,15 @@ func (s *Service) ConsumeCredentialResetCredit(
 	groupID uint,
 	credentialID uint,
 	idempotencyKey string,
+) (ResetCreditConsumeResponse, error) {
+	return s.consumeCredentialResetCredit(ctx, groupID, credentialID, idempotencyKey, nil)
+}
+
+func (s *Service) consumeCredentialResetCredit(
+	ctx context.Context,
+	groupID, credentialID uint,
+	idempotencyKey string,
+	automatic *CredentialObservationResponse,
 ) (ResetCreditConsumeResponse, error) {
 	if groupID == 0 || credentialID == 0 {
 		return ResetCreditConsumeResponse{}, app_errors.ErrValidation
@@ -83,6 +99,7 @@ func (s *Service) ConsumeCredentialResetCredit(
 		credentialID,
 		digest,
 		idempotencyKey,
+		automatic != nil,
 	); found {
 		return replay, replayErr
 	}
@@ -100,6 +117,7 @@ func (s *Service) ConsumeCredentialResetCredit(
 		credentialID,
 		digest,
 		idempotencyKey,
+		automatic,
 	)
 	if err != nil {
 		return ResetCreditConsumeResponse{}, err
@@ -118,10 +136,15 @@ func (s *Service) ConsumeCredentialResetCredit(
 		cancel()
 		state, apiErr := models.CredentialResetOperationRejected, classifyResetCreditPreparationError(prepareErr)
 		// 已持久化选卡的操作可能发送过兑换，不能因恢复参数失败而解除保护。
-		if len(operation.ResultJSON) > 0 {
+		if len(operation.ResultJSON) > 0 && !awaitingResetSelection(operation) {
 			state, apiErr = models.CredentialResetOperationOutcomeUnknown, app_errors.ErrResetCreditOutcomeUnknown
 		}
-		if err := s.finishResetCreditOperation(operation, state, nil, apiErr.Code); err != nil {
+		code := apiErr.Code
+		// Claude 选卡时仍在冷却会返回 409，此时尚未向上游发送兑换请求。
+		if automatic != nil && channelID == channel.Claude && apiErr == app_errors.ErrResetCreditUnavailable {
+			code = automaticResetCooldown
+		}
+		if err := s.finishResetCreditOperation(operation, state, nil, code); err != nil {
 			return ResetCreditConsumeResponse{}, app_errors.ErrResetCreditOutcomeUnknown
 		}
 		return ResetCreditConsumeResponse{}, apiErr
@@ -130,7 +153,11 @@ func (s *Service) ConsumeCredentialResetCredit(
 	cancel()
 	if consumeErr != nil {
 		state, apiErr := classifyResetCreditConsumeError(consumeErr)
-		if persistErr := s.finishResetCreditOperation(operation, state, nil, apiErr.Code); persistErr != nil {
+		code := apiErr.Code
+		if automatic != nil && subscriptionUpstreamHTTPStatus(consumeErr) == http.StatusTooManyRequests {
+			code = automaticResetCooldown
+		}
+		if persistErr := s.finishResetCreditOperation(operation, state, nil, code); persistErr != nil {
 			return ResetCreditConsumeResponse{}, app_errors.ErrResetCreditOutcomeUnknown
 		}
 		return ResetCreditConsumeResponse{}, apiErr
@@ -253,11 +280,28 @@ func (s *Service) beginResetCreditOperation(
 	credentialID uint,
 	digest [sha256.Size]byte,
 	idempotencyKey string,
+	automatic *CredentialObservationResponse,
 ) (models.CredentialResetOperation, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	nowMS := s.now().UTC().UnixMilli()
 
+	if automatic != nil {
+		// 配置、凭据或额度在刷新后可能已变更，兑换前在写锁内复核。
+		current := s.manager.Current().Groups[groupID]
+		var row models.CredentialObservation
+		err := s.db.WithContext(ctx).Model(&models.CredentialObservation{}).
+			Joins("JOIN credentials c ON c.id = credential_observations.credential_id AND c.identity_fingerprint = credential_observations.identity_fingerprint").
+			Where("c.id = ? AND c.group_id = ? AND c.status = ? AND c.auth_state = ?", credentialID, groupID, models.CredentialStatusActive, models.CredentialAuthStateReady).
+			Take(&row).Error
+		if err != nil {
+			return models.CredentialResetOperation{}, false, app_errors.ParseDBError(err)
+		}
+		if row.ObservationVersion != automatic.ObservationVersion ||
+			automaticResetKey(digest, current.ResetCreditPolicy, mapCredentialObservation(row), s.now()) != idempotencyKey {
+			return models.CredentialResetOperation{}, false, app_errors.ErrValidation
+		}
+	}
 	var existing models.CredentialResetOperation
 	err := s.db.WithContext(ctx).Where("idempotency_key = ?", idempotencyKey).Take(&existing).Error
 	if err == nil {
@@ -265,19 +309,32 @@ func (s *Service) beginResetCreditOperation(
 			existing.GroupID != groupID || existing.CredentialID != credentialID {
 			return models.CredentialResetOperation{}, false, app_errors.ErrIdempotencyKeyReused
 		}
-		if resetCreditOperationCanRetry(existing, nowMS) {
+		if resetCreditOperationCanRetry(existing, nowMS, automatic != nil) {
 			// 准备失败后的重试与新操作一样，必须避让其他正在兑换的请求。
-			if existing.State == models.CredentialResetOperationRejected && !s.resetCreditOperationAllowsNewKey(ctx, credentialID) {
+			if existing.State == models.CredentialResetOperationRejected && !s.resetCreditOperationAllowsNewKey(ctx, credentialID, automatic) {
 				return models.CredentialResetOperation{}, false, app_errors.ErrResetCreditOutcomeUnknown
+			}
+			updates := map[string]any{
+				"state":           models.CredentialResetOperationPrepared,
+				"error_code":      "",
+				"updated_at_ms":   nowMS,
+				"completed_at_ms": nil,
+			}
+			if automatic != nil && existing.State == models.CredentialResetOperationRejected {
+				existing.ResultJSON = models.JSON(automaticResetPending)
+				updates["result_json"] = existing.ResultJSON
+				if existing.ErrorCode == automaticResetCooldown {
+					// 上游可缓存明确拒绝的结果，仅在冷却结束后为新尝试分配新的上游 UUID。
+					existing.RedeemRequestID, err = newOperationID(s.operationRandom)
+					if err != nil {
+						return models.CredentialResetOperation{}, false, err
+					}
+					updates["redeem_request_id"] = existing.RedeemRequestID
+				}
 			}
 			result := s.db.WithContext(ctx).Model(&models.CredentialResetOperation{}).
 				Where("idempotency_key = ? AND state = ? AND updated_at_ms = ?", existing.IdempotencyKey, existing.State, existing.UpdatedAtMS).
-				Updates(map[string]any{
-					"state":           models.CredentialResetOperationPrepared,
-					"error_code":      "",
-					"updated_at_ms":   nowMS,
-					"completed_at_ms": nil,
-				})
+				Updates(updates)
 			if result.Error != nil {
 				return models.CredentialResetOperation{}, false, app_errors.ParseDBError(result.Error)
 			}
@@ -299,13 +356,16 @@ func (s *Service) beginResetCreditOperation(
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return models.CredentialResetOperation{}, false, app_errors.ParseDBError(err)
 	}
-	if !s.resetCreditOperationAllowsNewKey(ctx, credentialID) {
+	if !s.resetCreditOperationAllowsNewKey(ctx, credentialID, automatic) {
 		return models.CredentialResetOperation{}, false, app_errors.ErrResetCreditOutcomeUnknown
 	}
 	operation := models.CredentialResetOperation{
 		IdempotencyKey: idempotencyKey, RequestDigest: append([]byte(nil), digest[:]...),
 		GroupID: groupID, CredentialID: credentialID, RedeemRequestID: idempotencyKey,
 		State: models.CredentialResetOperationPrepared, CreatedAtMS: nowMS, UpdatedAtMS: nowMS,
+	}
+	if automatic != nil {
+		operation.ResultJSON = models.JSON(automaticResetPending)
 	}
 	if err := s.db.WithContext(ctx).Create(&operation).Error; err != nil {
 		return models.CredentialResetOperation{}, false, app_errors.ParseDBError(err)
@@ -319,6 +379,7 @@ func (s *Service) replayResetCreditOperationIfExists(
 	credentialID uint,
 	digest [sha256.Size]byte,
 	idempotencyKey string,
+	automatic bool,
 ) (ResetCreditConsumeResponse, bool, error) {
 	var existing models.CredentialResetOperation
 	err := s.db.WithContext(ctx).Where("idempotency_key = ?", idempotencyKey).Take(&existing).Error
@@ -332,7 +393,7 @@ func (s *Service) replayResetCreditOperationIfExists(
 		existing.GroupID != groupID || existing.CredentialID != credentialID {
 		return ResetCreditConsumeResponse{}, true, app_errors.ErrIdempotencyKeyReused
 	}
-	if resetCreditOperationCanRetry(existing, s.now().UTC().UnixMilli()) {
+	if resetCreditOperationCanRetry(existing, s.now().UTC().UnixMilli(), automatic) {
 		return ResetCreditConsumeResponse{}, false, nil
 	}
 	replayed, err := classifyExistingResetCreditOperation(existing, digest, groupID, credentialID)
@@ -389,7 +450,10 @@ func resetCreditRequestDigest(groupID, credentialID uint, identityFingerprint, b
 	)))
 }
 
-func resetCreditOperationCanRetry(operation models.CredentialResetOperation, nowMS int64) bool {
+func resetCreditOperationCanRetry(operation models.CredentialResetOperation, nowMS int64, automatic bool) bool {
+	if automatic && operation.State == models.CredentialResetOperationRejected && operation.ErrorCode == automaticResetCooldown {
+		return nowMS-operation.UpdatedAtMS >= automaticResetRetryDelay.Milliseconds()
+	}
 	if operation.State == models.CredentialResetOperationRejected && operation.ErrorCode == app_errors.ErrResetCreditPreparationFailed.Code {
 		return true
 	}
@@ -426,6 +490,7 @@ func classifyExistingResetCreditOperation(
 func (s *Service) resetCreditOperationAllowsNewKey(
 	ctx context.Context,
 	credentialID uint,
+	automatic *CredentialObservationResponse,
 ) bool {
 	var latest models.CredentialResetOperation
 	err := s.db.WithContext(ctx).
@@ -440,7 +505,11 @@ func (s *Service) resetCreditOperationAllowsNewKey(
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return true
 	}
-	return err == nil && latest.State == models.CredentialResetOperationSucceeded
+	if err != nil || latest.State != models.CredentialResetOperationSucceeded {
+		return false
+	}
+	// 手动兑换完成后、刷新额度前，旧的自动判断已经失效。
+	return automatic == nil || (automatic.LastAttemptAtMS != nil && *automatic.LastAttemptAtMS > latest.UpdatedAtMS)
 }
 
 func (s *Service) finishResetCreditOperation(
@@ -474,6 +543,11 @@ func (s *Service) finishResetCreditOperation(
 	return nil
 }
 
+func awaitingResetSelection(operation models.CredentialResetOperation) bool {
+	var stored storedResetCreditRequest
+	return json.Unmarshal(operation.ResultJSON, &stored) == nil && stored.Automatic && len(stored.Request) == 0
+}
+
 func (s *Service) prepareResetCreditRequest(
 	ctx context.Context,
 	operation models.CredentialResetOperation,
@@ -482,13 +556,15 @@ func (s *Service) prepareResetCreditRequest(
 	target subscriptionruntime.Target,
 ) (subscriptionruntime.ResetCreditRequest, error) {
 	request := subscriptionruntime.ResetCreditRequest{ID: operation.RedeemRequestID}
+	var stored storedResetCreditRequest
 	if len(operation.ResultJSON) > 0 {
-		var stored storedResetCreditRequest
-		if json.Unmarshal(operation.ResultJSON, &stored) != nil || len(stored.Request) == 0 {
+		if json.Unmarshal(operation.ResultJSON, &stored) != nil || (!stored.Automatic && len(stored.Request) == 0) {
 			return request, errors.New("invalid stored reset credit request")
 		}
-		request.Data = stored.Request
-		return request, nil
+		if len(stored.Request) > 0 {
+			request.Data = stored.Request
+			return request, nil
+		}
 	}
 	if s.prepareSubscriptionResetCredit == nil {
 		return request, nil
@@ -500,7 +576,8 @@ func (s *Service) prepareResetCreditRequest(
 	if len(data) > 4096 || !json.Valid(data) {
 		return request, errors.New("invalid reset credit request data")
 	}
-	raw, err := json.Marshal(storedResetCreditRequest{Request: data})
+	stored.Request = data
+	raw, err := json.Marshal(stored)
 	if err != nil {
 		return request, err
 	}
@@ -555,7 +632,7 @@ func resetCreditErrorByCode(code string) *app_errors.APIError {
 		return app_errors.ErrCredentialReauthorizationRequired
 	case app_errors.ErrResetCreditUnavailable.Code:
 		return app_errors.ErrResetCreditUnavailable
-	case app_errors.ErrResetCreditRejected.Code:
+	case app_errors.ErrResetCreditRejected.Code, automaticResetCooldown:
 		return app_errors.ErrResetCreditRejected
 	default:
 		return app_errors.ErrResetCreditOutcomeUnknown

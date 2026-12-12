@@ -1,3 +1,4 @@
+import { readResetCreditPolicy, type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import { readConcurrency } from '@shared/concurrency'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { readErrorRules, type ErrorRule } from '@shared/error-rules'
@@ -132,6 +133,7 @@ const runtimeSettingFields = [
   'blacklist_threshold',
   'header_rules',
   'affinity_enabled',
+  'reset_credit_policy',
   'codex_live_mode',
   'responses_websocket_enabled',
   'empty_response_retry',
@@ -153,6 +155,7 @@ export interface GroupRuntimeConfigDto {
   blacklist_threshold?: number
   header_rules?: HeaderRulesDto
   affinity_enabled?: boolean
+  reset_credit_policy?: ResetCreditPolicy
   codex_live_mode?: CodexLiveMode
   responses_websocket_enabled?: boolean
   empty_response_retry?: boolean
@@ -168,6 +171,7 @@ export interface GroupEffectiveConfigDto {
   blacklist_threshold: number
   header_rules: HeaderRulesDto
   affinity_enabled: boolean
+  reset_credit_policy: ResetCreditPolicy
   codex_live_mode: CodexLiveMode
   responses_websocket_enabled: boolean
   empty_response_retry: boolean
@@ -412,6 +416,8 @@ function projectRuntimeConfig(
   if (complete || Object.prototype.hasOwnProperty.call(record, 'affinity_enabled')) {
     result.affinity_enabled = projectBoolean(record.affinity_enabled)
   }
+  if (complete || record.reset_credit_policy !== undefined)
+    result.reset_credit_policy = readResetCreditPolicy(record.reset_credit_policy)
   if (complete || Object.prototype.hasOwnProperty.call(record, 'codex_live_mode')) {
     result.codex_live_mode = projectEnum(record.codex_live_mode, codexLiveModes)
   }

@@ -73,6 +73,8 @@ type SettingsValuesResponse struct {
 	RequestLogRetentionDays          int                   `json:"request_log_retention_days"`
 	ModelsDevAutoSyncEnabled         bool                  `json:"models_dev_auto_sync_enabled"`
 	ProxyConfig                      outboundproxy.View    `json:"proxy_config"`
+
+	ResetCreditPolicy state.ResetCreditPolicy `json:"reset_credit_policy"`
 }
 
 type DecisionRouteOption struct {
@@ -484,6 +486,7 @@ func mapSettingsResponse(
 			RouteStrategy:                    settings.RouteStrategy,
 			BlacklistThreshold:               settings.BlacklistThreshold,
 			AffinityEnabled:                  settings.AffinityEnabled,
+			ResetCreditPolicy:                settings.ResetCreditPolicy,
 			CodexLiveMode:                    settings.CodexLiveMode,
 			ResponsesWebsocketEnabled:        settings.ResponsesWebsocketEnabled,
 			EmptyResponseRetry:               settings.EmptyResponseRetry,

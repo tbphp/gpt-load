@@ -69,6 +69,10 @@ export default {
       },
       routeStrategyHelp:
         '原生优先尽量保留原生能力；混合权重让原生与转换候选按有效权重竞争，转换可能存在能力差异。请求亲和仍生效，流量不保证严格按权重分配。',
+      reset_credit_policy: '重置卡使用策略',
+      resetCreditHelp:
+        '任一所选额度达到阈值或重置卡进入设定的到期倒计时即可触发。多个条件同时满足时只用一张卡。',
+      resetCreditManual: '手动重置',
       codex_live_mode: '实时语音',
       liveModes: { off: '关闭', direct: '直连上游', relay: '网关中继' },
       liveModeHelp:

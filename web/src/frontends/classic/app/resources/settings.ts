@@ -1,3 +1,4 @@
+import { readResetCreditPolicy, type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { readErrorRules, type ErrorRule } from '@shared/error-rules'
 import { readRedactionRules, type RedactionRule } from './request-redaction'
@@ -47,6 +48,7 @@ export const runtimeSettingKeys = [
   'global_concurrency_limit',
   'default_access_key_concurrency_limit',
   'default_group_concurrency_limit',
+  'reset_credit_policy',
   'codex_live_mode',
   'route_strategy',
   'first_byte_timeout',
@@ -75,6 +77,7 @@ export type RuntimeSettingKey = (typeof runtimeSettingKeys)[number]
 export type TimeoutSettingKey = Exclude<
   RuntimeSettingKey,
   | 'error_rules'
+  | 'reset_credit_policy'
   | 'codex_live_mode'
   | 'route_strategy'
   | 'global_concurrency_limit'
@@ -118,6 +121,7 @@ export interface SettingsValues {
   jev: JevConfig
   request_audit: AuditConfig
   auto_model?: AutoModelConfigDto
+  reset_credit_policy: ResetCreditPolicy
   codex_live_mode: CodexLiveMode
   route_strategy: RouteStrategy
   first_byte_timeout: number
@@ -159,6 +163,7 @@ export type SettingsPatch = Partial<{
   jev: JevConfig | null
   request_redaction: RedactionRule[] | null
   request_audit: AuditConfig | null
+  reset_credit_policy: ResetCreditPolicy | null
   codex_live_mode: CodexLiveMode | null
   route_strategy: RouteStrategy | null
   first_byte_timeout: number | null
@@ -296,6 +301,7 @@ export function projectSettings(value: unknown): SettingsDto {
       jev: readJev(values.jev),
       request_audit: readAudit(values.request_audit),
       request_redaction: readRedactionRules(values.request_redaction),
+      reset_credit_policy: readResetCreditPolicy(values.reset_credit_policy),
       codex_live_mode: projectEnum(values.codex_live_mode, codexLiveModes),
       route_strategy: projectEnum(values.route_strategy, routeStrategies),
       first_byte_timeout: projectSafeInteger(values.first_byte_timeout, { minimum: 1 }),

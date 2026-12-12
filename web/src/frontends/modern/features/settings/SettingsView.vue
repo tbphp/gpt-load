@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useResetCreditPolicy } from '@shared/use-reset-credit-policy'
+import ResetCreditDetails from '../settings/ResetCreditDetails.vue'
 import { useMobileLayout } from '@modern/app/use-mobile-layout'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ChevronRight } from '@lucide/vue'
@@ -61,6 +63,7 @@ const { t, n } = useI18n()
 const isMobile = useMobileLayout()
 const route = useRoute()
 const router = useRouter()
+const { modes: resetModes } = useResetCreditPolicy()
 const liveOptions = computed(() =>
   codexLiveModes.map((value) => ({ value, label: t('settingsForm.liveModes.' + value) })),
 )
@@ -131,6 +134,7 @@ const sectionFields: Record<SectionID, readonly SettingKey[]> = {
     'blacklist_threshold',
     'empty_response_retry',
     'validation_interval',
+    'reset_credit_policy',
   ],
   browser: ['cors', 'header_rules', 'response_header_rules'],
   maintenance: ['request_log_retention_days', 'models_dev_auto_sync_enabled'],
@@ -789,6 +793,33 @@ onScopeDispose(() => {
                   />
                 </div>
               </div>
+              <SettingItem
+                v-if="matches('reset_credit_policy')"
+                v-bind="settingItem('reset_credit_policy')"
+                class="modern-settings-block"
+                @reset="restore('reset_credit_policy')"
+                @undo="undoRestore('reset_credit_policy')"
+              >
+                <template #actions>
+                  <AppSegmentedControl
+                    id="settings-reset_credit_policy"
+                    :model-value="draft.reset_credit_policy.mode === 'manual' ? 'manual' : 'auto'"
+                    :label="t('settingsForm.fields.reset_credit_policy')"
+                    :options="resetModes"
+                    appearance="field"
+                    size="xs"
+                    disabled
+                  />
+                </template>
+                <template #details>
+                  <div class="modern-settings-number-grid">
+                    <ResetCreditDetails
+                      v-model="draft.reset_credit_policy"
+                      :disabled="disabled('reset_credit_policy')"
+                    />
+                  </div>
+                </template>
+              </SettingItem>
             </template>
             <template v-else-if="id === 'browser'">
               <SettingItem

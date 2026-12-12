@@ -58,6 +58,7 @@ func TestCompilePublishesDefaultRuntimeSettingsWithoutGroups(t *testing.T) {
 		RouteStrategy:             RouteStrategyNativeFirst,
 		BlacklistThreshold:        3,
 		AffinityEnabled:           true,
+		ResetCreditPolicy:         ResetCreditPolicy{Mode: "manual", Window: "weekly", Percent: 1, Minutes: 10},
 		CodexLiveMode:             CodexLiveDirect,
 		ResponsesWebsocketEnabled: true,
 		AffinityTTL:               time.Hour,

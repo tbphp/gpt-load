@@ -1,3 +1,4 @@
+import { type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import type { CodexLiveMode } from '@shared/codex-live'
 import { cloneErrorRules, validErrorRules, type ErrorRule } from '@shared/error-rules'
 import type { RedactionRule } from '@/app/resources/request-redaction'
@@ -36,6 +37,7 @@ const requestForwardingKeys: RuntimeSettingKey[] = [
   'global_concurrency_limit',
   'default_access_key_concurrency_limit',
   'default_group_concurrency_limit',
+  'reset_credit_policy',
   'codex_live_mode',
   'responses_websocket_enabled',
   'route_strategy',
@@ -114,7 +116,9 @@ export function setSettingsOverride(
   if (next.readOnly.has(key)) return next
   if (enabled) {
     next.overrides.add(key)
-    if (key === 'codex_live_mode') {
+    if (key === 'reset_credit_policy') {
+      next.values.reset_credit_policy = base.values.reset_credit_policy
+    } else if (key === 'codex_live_mode') {
       next.values.codex_live_mode = base.values.codex_live_mode
     } else if (key === 'route_strategy') {
       next.values.route_strategy = base.values.route_strategy
@@ -193,6 +197,7 @@ function normalizedWireValue(
   | number
   | boolean
   | RouteStrategy
+  | ResetCreditPolicy
   | CodexLiveMode
   | HeaderRulesDto
   | CORSConfigDto
@@ -249,6 +254,7 @@ function normalizedIdentityValue(
   | number
   | boolean
   | RouteStrategy
+  | ResetCreditPolicy
   | CodexLiveMode
   | HeaderRulesDto
   | CORSConfigDto

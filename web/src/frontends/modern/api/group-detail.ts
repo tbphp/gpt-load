@@ -1,3 +1,4 @@
+import { readResetCreditPolicy, type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import { credentialDisplayText } from '@shared/credential-display'
 import { readErrorRules, type ErrorRule } from '@shared/error-rules'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
@@ -62,6 +63,7 @@ export interface ParameterRule {
 export type RuntimeSettings = Partial<
   Record<RuntimeNumber, number> & Record<RuntimeSwitch, boolean>
 > & {
+  reset_credit_policy?: ResetCreditPolicy
   codex_live_mode?: CodexLiveMode
   header_rules?: HeaderRules
   parameter_overrides?: ParameterRule[]
@@ -101,6 +103,8 @@ function readRuntime(value: unknown): RuntimeSettings {
   if (raw.error_rules !== undefined) result.error_rules = readErrorRules(raw.error_rules)
   for (const key of runtimeNumbers) if (raw[key] !== undefined) result[key] = integer(raw[key])
   for (const key of runtimeSwitches) if (raw[key] !== undefined) result[key] = boolean(raw[key])
+  if (raw.reset_credit_policy !== undefined)
+    result.reset_credit_policy = readResetCreditPolicy(raw.reset_credit_policy)
   if (raw.codex_live_mode !== undefined)
     result.codex_live_mode = oneOf(raw.codex_live_mode, codexLiveModes)
   if (raw.header_rules !== undefined) {
@@ -133,9 +137,13 @@ function readSettings(value: unknown): GroupSettings {
   const effective = readRuntime(data.effective)
   effective.error_rules ??= []
   if (
-    [...runtimeNumbers, ...runtimeSwitches, 'codex_live_mode', 'header_rules'].some(
-      (key) => effective[key as keyof RuntimeSettings] === undefined,
-    )
+    [
+      ...runtimeNumbers,
+      ...runtimeSwitches,
+      'reset_credit_policy',
+      'codex_live_mode',
+      'header_rules',
+    ].some((key) => effective[key as keyof RuntimeSettings] === undefined)
   )
     throw new InvalidResponseError()
   return {

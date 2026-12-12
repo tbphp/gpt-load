@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ResetCreditPolicyField from '@/components/config/ResetCreditPolicyField.vue'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import { computed } from 'vue'
@@ -44,6 +45,12 @@ const { locale, t } = useI18n()
 const liveOptions = computed(() =>
   codexLiveModes.map((value) => ({ value, label: t('settings.runtime.liveModes.' + value) })),
 )
+function setResetCreditPolicy(value: SettingsDraft['values']['reset_credit_policy']): void {
+  const draft = cloneDraft()
+  draft.overrides.add('reset_credit_policy')
+  draft.values.reset_credit_policy = value
+  publish('reset_credit_policy', draft)
+}
 function setLiveMode(value: string): void {
   const draft = cloneDraft()
   draft.values.codex_live_mode = value as CodexLiveMode
@@ -297,7 +304,6 @@ function timeoutError(key: TimeoutSettingKey): string | undefined {
         :action-label="actionLabel(key)"
         :overridden="hasOverride(key)"
         :pending-restore="isPendingRestore(key)"
-        :divided="key !== 'stream_idle_timeout'"
         :disabled="disabled"
         @toggle="toggleOverride(key)"
       >
@@ -326,6 +332,33 @@ function timeoutError(key: TimeoutSettingKey): string | undefined {
             </CompactFieldError>
             <span aria-hidden="true">{{ t('settings.runtime.seconds') }}</span>
           </div>
+        </template>
+      </SettingRow>
+
+      <SettingRow
+        inline-edit
+        :divided="false"
+        :label="t('settings.runtime.reset_credit_policy')"
+        :value="
+          isPendingRestore('reset_credit_policy')
+            ? t('settings.runtime.resetPending')
+            : t('settings.runtime.resetCreditManual')
+        "
+        :help="t('settings.runtime.resetCreditHelp')"
+        :source-label="sourceLabel('reset_credit_policy')"
+        :action-label="actionLabel('reset_credit_policy')"
+        :overridden="hasOverride('reset_credit_policy')"
+        :pending-restore="isPendingRestore('reset_credit_policy')"
+        :disabled="disabled"
+        @toggle="toggleOverride('reset_credit_policy')"
+      >
+        <template #control>
+          <ResetCreditPolicyField
+            :model-value="draft.values.reset_credit_policy"
+            :label="t('settings.runtime.reset_credit_policy')"
+            :disabled="disabled"
+            @update:model-value="setResetCreditPolicy"
+          />
         </template>
       </SettingRow>
     </div>

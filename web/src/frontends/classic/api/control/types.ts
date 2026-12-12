@@ -1,3 +1,4 @@
+import { type ResetCreditPolicy } from '@shared/reset-credit-policy'
 import type { CodexLiveMode } from '@shared/codex-live'
 import type { ErrorRule } from '@shared/error-rules'
 import type { ProtocolValue } from './protocols'
@@ -127,6 +128,7 @@ export interface GroupRuntimeConfigDto {
   blacklist_threshold?: number
   header_rules?: HeaderRulesDto
   affinity_enabled?: boolean
+  reset_credit_policy?: ResetCreditPolicy
   codex_live_mode?: CodexLiveMode
   responses_websocket_enabled?: boolean
   empty_response_retry?: boolean
@@ -142,6 +144,7 @@ export interface GroupEffectiveConfigDto {
   blacklist_threshold: number
   header_rules: HeaderRulesDto
   affinity_enabled: boolean
+  reset_credit_policy: ResetCreditPolicy
   codex_live_mode: CodexLiveMode
   responses_websocket_enabled: boolean
   empty_response_retry: boolean
