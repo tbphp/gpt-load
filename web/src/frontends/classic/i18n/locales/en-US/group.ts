@@ -260,7 +260,7 @@ export default {
         pathHint: 'Separate levels with /; write / in a key as ~1 and ~ as ~0',
         mergeHint: 'Objects merge recursively; arrays and scalars replace. Variables stay literal',
         errors: {
-          modelPattern: 'Use an exact model or one trailing * prefix wildcard.',
+          modelPattern: 'Enter a model name with at most one * at each end.',
           pathRequired: 'Enter a parameter path.',
           pathInvalid:
             'Separate non-empty levels with /. Array indexes are not supported, and ~ is only valid in ~0 or ~1.',

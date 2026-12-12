@@ -1,5 +1,5 @@
 import type { ParameterRule } from '@modern/api/group-detail'
-import { isModelPattern } from '@modern/components/ui/model-match'
+import { isModelPattern } from '@shared/model-match'
 
 export const parameterValueTypes = ['text', 'number', 'boolean', 'null', 'json'] as const
 export type ParameterValueType = (typeof parameterValueTypes)[number]

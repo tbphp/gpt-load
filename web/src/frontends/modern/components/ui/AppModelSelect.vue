@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSearchSelect from './AppSearchSelect.vue'
-import { isModelPattern } from './model-match'
+import { isModelPattern } from '@shared/model-match'
 import type { ControlSize, FieldProps } from './types'
 
 defineOptions({ inheritAttrs: false })
