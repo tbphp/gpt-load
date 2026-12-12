@@ -8,6 +8,22 @@ import (
 	"gpt-load/internal/protocol"
 )
 
+func TestSanitizeForwardResponseHeadersShortAPIKey(t *testing.T) {
+	input := ForwardInput{APIKey: "a", CredentialSecrets: []string{"a"}}
+	for _, value := range []string{"application/json", "text/event-stream; charset=utf-8"} {
+		got := sanitizeForwardResponseHeaders(http.Header{"Content-Type": {value}}, input)
+		if got.Get("Content-Type") != value {
+			t.Errorf("expected to preserve %q", value)
+		}
+	}
+	for _, value := range []string{"application/json; note=a", "application/custom-a", "text/event-stream; charset=a"} {
+		got := sanitizeForwardResponseHeaders(http.Header{"Content-Type": {value}}, input)
+		if got.Get("Content-Type") != "" {
+			t.Errorf("credential collision in %q was not filtered", value)
+		}
+	}
+}
+
 func TestSanitizeForwardResponseHeadersDropsUpstreamOriginPolicy(t *testing.T) {
 	source := http.Header{
 		"X-Request-Id":                  {"request-1"},

@@ -16,6 +16,23 @@ import (
 	"gpt-load/internal/protocol"
 )
 
+func TestShortCredentialsPreserveOnlyStandardResponseFormats(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, secret string
+		unsafe              bool
+	}{
+		{"Content-Type", "application/json; charset=utf-8", "a", false},
+		{"Content-Encoding", "br", "b", false},
+		{"Content-Type", "application/json; extra=abc", "abc", true},
+		{"Content-Type", "application/json", "application", true},
+		{"X-Request-Id", "echo-abc", "abc", true},
+	} {
+		if unsafeProviderResponseHeader(tc.name, tc.value, []string{tc.secret}, nil) != tc.unsafe {
+			t.Errorf("unexpected response header policy for %s %q", tc.name, tc.value)
+		}
+	}
+}
+
 func TestSDKStreamIdleTimeoutIsClassifiedAsTimeout(t *testing.T) {
 	bifrostError := &schemas.BifrostError{
 		IsBifrostError: true,

@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"gpt-load/internal/dialect"
 	"gpt-load/internal/execution"
+	"gpt-load/internal/execution/responsemodel"
 	"gpt-load/internal/platform/contentcoding"
 	"gpt-load/internal/platform/redact"
 	"gpt-load/internal/protocol"
@@ -78,6 +80,7 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 	modelTracker.observe(originalPlain)
 
 	var safePlain []byte
+	var shortKey shortResponseKey
 	if nativeSearch {
 		if credentialLiteralsRemain(originalPlain, secrets) {
 			return preparedSuccessRepresentation{}, successRepresentationProtocolError("credential remains in response body")
@@ -89,11 +92,16 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 		}
 		safePlain = originalPlain
 	} else {
+		if input.APIKey != "" && len(input.APIKey) < redact.MinResponseSubstringBytes &&
+			responsemodel.IsConversation(input.ClientProtocol, input.Operation) {
+			shortKey = shortResponseKey{value: input.APIKey, isClientModel: input.APIKey == input.ExternalModel}
+		}
 		var residualCredential bool
 		var ok bool
 		safePlain, residualCredential, ok = redactCredentialLiterals(
 			originalPlain,
 			secrets,
+			shortKey,
 			bodyLimit,
 		)
 		if !ok {
@@ -147,7 +155,8 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 					secrets,
 				)
 			} else {
-				credentialRemains = credentialLiteralsRemain(downstreamPlain, secrets)
+				// 改写只写入客户端模型名，短密钥已在上游正文中按完整值检查。
+				credentialRemains = credentialLiteralsRemain(downstreamPlain, shortKey.excludeFrom(secrets))
 			}
 			if credentialRemains {
 				return preparedSuccessRepresentation{}, successRepresentationProtocolError("credential remains after model rewrite")
@@ -159,11 +168,17 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 		if !structuredOutput && input.ClientProtocol == protocol.OpenAIResponses {
 			structuredOutput = requestDeclaresJSONOutput(input.ClientProtocol, downstreamPlain)
 		}
+		restore := input.RedactionCipher.RestoreText
+		if shortKey.value != "" {
+			// 与流式路径一致，严格检查实际还原的文字，避免在未改动的协议字段中误报。
+			restore = credentialSafeRestore(restore, []string{shortKey.value})
+		}
 		downstreamPlain, err = restoreUnaryBusinessFields(
-			downstreamPlain, input.ClientProtocol, input.RedactionCipher.RestoreText, structuredOutput,
+			downstreamPlain, input.ClientProtocol, restore, structuredOutput,
 			newRedactionSigner(input.RedactionCipher),
 		)
-		if err != nil || int64(len(downstreamPlain)) > bodyLimit || credentialLiteralsRemain(downstreamPlain, restorationCredentialSecrets(input)) {
+		if err != nil || int64(len(downstreamPlain)) > bodyLimit ||
+			credentialLiteralsRemain(downstreamPlain, shortKey.excludeFrom(restorationCredentialSecrets(input))) {
 			return preparedSuccessRepresentation{}, errUnaryRestore
 		}
 	}
@@ -203,7 +218,7 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 		deleteHeaderField(preparedHeaders, "Signature")
 		deleteHeaderField(preparedHeaders, "Signature-Input")
 	}
-	if representationMetadataContainsSecrets(preparedHeaders, secrets) {
+	if representationMetadataContainsSecrets(preparedHeaders, secrets, shortKey.value) {
 		return preparedSuccessRepresentation{}, successRepresentationProtocolError("credential collision in rebuilt representation metadata")
 	}
 	if status == http.StatusPartialContent && !hasSafeContentRange(preparedHeaders, len(downstreamPlain)) {
@@ -273,6 +288,7 @@ func (forwarder *responseProcessor) prepareErrorRepresentation(
 	safePlain, residualCredential, ok := redactCredentialLiterals(
 		patternSafePlain,
 		secrets,
+		shortResponseKey{},
 		maxDecompressedErrorBodyBytes,
 	)
 	if !ok || residualCredential {
@@ -320,7 +336,7 @@ func (forwarder *responseProcessor) prepareErrorRepresentation(
 		deleteHeaderField(preparedHeaders, "Signature")
 		deleteHeaderField(preparedHeaders, "Signature-Input")
 	}
-	if representationMetadataContainsSecrets(preparedHeaders, secrets) {
+	if representationMetadataContainsSecrets(preparedHeaders, secrets, "") {
 		return forwarder.failClosedErrorRepresentation(input, headers, secrets)
 	}
 
@@ -448,12 +464,16 @@ func isDecimalContentRangeNumber(value string) bool {
 	return true
 }
 
-func representationMetadataContainsSecrets(headers http.Header, secrets []string) bool {
+func representationMetadataContainsSecrets(headers http.Header, secrets []string, shortKey string) bool {
 	for name, values := range headers {
 		if !isRepresentationMetadataHeader(name) {
 			continue
 		}
 		for _, secret := range secrets {
+			// Content-Length 已由网关按最终正文重建，不是上游回显。
+			if name == "Content-Length" && secret == shortKey {
+				continue
+			}
 			if headerValuesContainLiteral(values, secret) {
 				return true
 			}
@@ -469,6 +489,44 @@ func successRepresentationProtocolError(stage string) error {
 type credentialLiteralReplacers struct {
 	redact   *strings.Replacer
 	residual *strings.Replacer
+	shortKey shortResponseKey
+	strict   *credentialLiteralReplacers
+}
+
+type shortResponseKey struct {
+	value         string
+	isClientModel bool
+}
+
+func (k shortResponseKey) excludeFrom(secrets []string) []string {
+	if k.value == "" {
+		return secrets
+	}
+	return slices.DeleteFunc(slices.Clone(secrets), func(s string) bool { return s == k.value })
+}
+
+func (r credentialLiteralReplacers) forJSONField(key string, value any) credentialLiteralReplacers {
+	if r.shortKey.value == "" {
+		return r
+	}
+	switch key {
+	case "error":
+		// 成功响应也可能带有 error: null。仅在实际错误内容中恢复严格匹配。
+		switch value.(type) {
+		case string, map[string]any, []any:
+			return *r.strict
+		}
+	case "model", "modelVersion":
+		if r.shortKey.isClientModel && value == r.shortKey.value {
+			r.shortKey = shortResponseKey{}
+		}
+	case "role", "type", "object", "status", "finish_reason", "finishReason", "stop_reason":
+		// 保留 stop、text 等协议标记，仍检查对象内部的业务字段。
+		if value == r.shortKey.value {
+			r.shortKey = shortResponseKey{}
+		}
+	}
+	return r
 }
 
 func newCredentialLiteralReplacers(secrets []string) (credentialLiteralReplacers, bool) {
@@ -503,6 +561,7 @@ func newCredentialLiteralReplacers(secrets []string) (credentialLiteralReplacers
 func redactCredentialLiterals(
 	body []byte,
 	secrets []string,
+	shortKey shortResponseKey,
 	limit int64,
 ) ([]byte, bool, bool) {
 	replacers, exists := newCredentialLiteralReplacers(secrets)
@@ -521,6 +580,14 @@ func redactCredentialLiterals(
 		return redactNonJSONCredentialLiterals(body, replacers, limit)
 	}
 
+	// 仅对话成功 JSON 的短 API Key 按完整字符串值匹配。错误对象、非 JSON
+	// 正文以及同一凭据中的其他认证材料仍按原文子串保护。
+	if shortKey.value != "" {
+		strict := replacers
+		replacers, _ = newCredentialLiteralReplacers(shortKey.excludeFrom(secrets))
+		replacers.shortKey = shortKey
+		replacers.strict = &strict
+	}
 	rewritten, changed, residual, ok := rewriteJSONCredentialLiterals(value, replacers, limit)
 	if !ok || residual {
 		return nil, residual, ok
@@ -557,7 +624,11 @@ func rewriteJSONCredentialLiterals(
 ) (any, bool, bool, bool) {
 	switch typed := value.(type) {
 	case string:
-		rewritten, ok := replaceCredentialStringBounded(typed, replacers.redact, limit)
+		source := typed
+		if replacers.shortKey.value != "" && typed == replacers.shortKey.value {
+			source = redact.Placeholder
+		}
+		rewritten, ok := replaceCredentialStringBounded(source, replacers.redact, limit)
 		if !ok {
 			return nil, false, false, false
 		}
@@ -611,7 +682,7 @@ func rewriteJSONCredentialLiterals(
 			}
 			rewrittenItem, itemChanged, residual, ok := rewriteJSONCredentialLiterals(
 				item,
-				replacers,
+				replacers.forJSONField(key, item),
 				limit,
 			)
 			if !ok || residual {
@@ -631,6 +702,9 @@ func replaceCredentialStringBounded(
 	replacer *strings.Replacer,
 	limit int64,
 ) (string, bool) {
+	if replacer == nil {
+		return source, int64(len(source)) <= limit
+	}
 	writer := &boundedCredentialBuffer{limit: limit}
 	if _, err := replacer.WriteString(writer, source); err != nil {
 		return "", false
@@ -639,7 +713,7 @@ func replaceCredentialStringBounded(
 }
 
 func credentialLiteralRemains(source string, residual *strings.Replacer) bool {
-	return residual.Replace(source) != source
+	return residual != nil && residual.Replace(source) != source
 }
 
 // 业务还原只保护认证材料。账号邮箱等元信息仍保留在原有日志遮盖集合中。
