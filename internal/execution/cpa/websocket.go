@@ -202,12 +202,12 @@ func codexWebsocketEvidence(ctx context.Context, err error) *execution.ErrorEvid
 			}
 			if e.StatusCode == http.StatusTooManyRequests {
 				switch {
-				case strings.EqualFold(e.Type, "usage_limit_reached"):
-					e.Hint = execution.FailureHintRateLimited
-					e.ScopeHint = execution.ErrorScopeModel
 				case failure.CredentialScoped:
 					e.Hint = execution.FailureHintRateLimited
 					e.ScopeHint = execution.ErrorScopeCredential
+				case strings.EqualFold(e.Type, "usage_limit_reached"):
+					e.Hint = execution.FailureHintRateLimited
+					e.ScopeHint = execution.ErrorScopeModel
 				}
 			}
 		}
