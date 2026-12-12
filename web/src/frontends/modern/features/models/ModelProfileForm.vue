@@ -3,6 +3,7 @@ import { Info, RotateCcw } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  isDefaultReasoningLevel,
   modelReasoningLevels,
   modelServiceTiers,
   resolveDefaultReasoningLevel,
@@ -48,11 +49,16 @@ const compactionValue = computed(() =>
       ? ''
       : String(automaticCompactionLimit.value),
 )
+const reasoningOptions = computed(() =>
+  modelReasoningLevels.filter(
+    (level) =>
+      level !== 'persistent' || props.profile.automatic.supported_reasoning_levels.includes(level),
+  ),
+)
 const defaultReasoningOptions = computed(() =>
-  draft.value.values.supported_reasoning_levels.map((level) => ({
-    value: level,
-    label: level,
-  })),
+  draft.value.values.supported_reasoning_levels
+    .filter(isDefaultReasoningLevel)
+    .map((value) => ({ value, label: value })),
 )
 function tierLabel(tier: ModelServiceTier): string {
   return t(`modelManager.profile.serviceTierNames.${tier}`)
@@ -124,7 +130,7 @@ function serviceTier(tier: ModelServiceTier): void {
 }
 function defaultReasoning(value: string): void {
   if (props.disabled) return
-  if (!draft.value.values.supported_reasoning_levels.some((level) => level === value)) return
+  if (!defaultReasoningOptions.value.some((option) => option.value === value)) return
   draft.value.custom.default_reasoning_level = true
   draft.value.values.default_reasoning_level = value as ModelReasoningLevel
 }
@@ -239,7 +245,7 @@ function defaultReasoning(value: string): void {
       size="xxs"
       inline="subgrid"
       :tooltip="false"
-      :disabled="disabled || !draft.values.supported_reasoning_levels.length"
+      :disabled="disabled || !defaultReasoningOptions.length"
       :error="errors?.default_reasoning_level"
       @update:model-value="defaultReasoning"
     >
@@ -277,7 +283,7 @@ function defaultReasoning(value: string): void {
           tabindex="-1"
         >
           <AppButton
-            v-for="level in modelReasoningLevels"
+            v-for="level in reasoningOptions"
             :key="level"
             size="xxs"
             :variant="

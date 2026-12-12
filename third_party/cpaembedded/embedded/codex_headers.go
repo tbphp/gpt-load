@@ -22,7 +22,7 @@ func init() {
 		if model == nil {
 			continue
 		}
-		// 官方客户端契约决定可发送档位，避免 CPA 快照遗漏档位而在本地拒绝请求。
+		// 只覆盖可直接发送的等级，保留 CPA 快照里的工作模式。
 		if levels := modelcatalog.ReasoningLevels(model.ID); len(levels) > 0 && model.Thinking != nil {
 			model.Thinking.Levels = levels
 		}

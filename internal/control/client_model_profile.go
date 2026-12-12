@@ -82,7 +82,7 @@ func (s *Service) UpdateClientModelProfile(
 		if !configured {
 			return app_errors.ErrResourceNotFound
 		}
-		if err := validateClientModelDefaultReasoningLevel(s.manager.Current(), request.ClientModel, metadata); err != nil {
+		if err := validateClientModelReasoning(s.manager.Current(), request.ClientModel, metadata); err != nil {
 			return err
 		}
 		existing := s.manager.Current().ClientModelOverrides[request.ClientModel]
@@ -95,19 +95,21 @@ func (s *Service) UpdateClientModelProfile(
 	return s.GetClientModelProfile(ctx, request.ClientModel)
 }
 
-func validateClientModelDefaultReasoningLevel(snapshot *state.ConfigSnapshot, model string, overrides catalog.ClientModelOverrides) error {
-	if overrides.DefaultReasoningLevel == nil || overrides.SupportedReasoningLevels != nil {
+func validateClientModelReasoning(snapshot *state.ConfigSnapshot, model string, overrides catalog.ClientModelOverrides) error {
+	if overrides.DefaultReasoningLevel == nil && overrides.SupportedReasoningLevels == nil {
 		return nil
 	}
 	fallback := false
 	if snapshot != nil && snapshot.AutoModels != nil {
 		_, fallback = snapshot.AutoModels.Lookup(model)
 	}
-	_, automatic, _, err := catalog.BuildCodexCatalogModel(model, 0, catalog.ClientModelOverrides{}, fallback)
+	_, _, effective, err := catalog.BuildCodexCatalogModel(model, 0, overrides, fallback)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(automatic.SupportedReasoningLevels, *overrides.DefaultReasoningLevel) {
+	// 旧配置读取时可回退，新写入的等级与默认值必须能按原样生效。
+	if overrides.DefaultReasoningLevel != nil && *overrides.DefaultReasoningLevel != effective.DefaultReasoningLevel ||
+		overrides.SupportedReasoningLevels != nil && !slices.Equal(*overrides.SupportedReasoningLevels, effective.SupportedReasoningLevels) {
 		return app_errors.ErrValidation
 	}
 	return nil

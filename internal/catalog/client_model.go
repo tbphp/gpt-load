@@ -160,11 +160,20 @@ func (profile ClientModelProfile) Apply(overrides ClientModelOverrides) ClientMo
 	}
 	if overrides.SupportedReasoningLevels != nil {
 		result.SupportedReasoningLevels = append([]string{}, (*overrides.SupportedReasoningLevels)...)
+		// 自定义等级不能补齐 Persistent 所需的模型指令和时间预算。
+		if i := slices.Index(result.SupportedReasoningLevels, "persistent"); i >= 0 && !slices.Contains(profile.SupportedReasoningLevels, "persistent") {
+			result.SupportedReasoningLevels = slices.Delete(result.SupportedReasoningLevels, i, i+1)
+		}
 	}
-	if overrides.DefaultReasoningLevel != nil {
+	if overrides.DefaultReasoningLevel != nil && isDefaultReasoningLevel(*overrides.DefaultReasoningLevel) {
 		result.DefaultReasoningLevel = *overrides.DefaultReasoningLevel
 	}
 	result.DefaultReasoningLevel = resolveDefaultReasoningLevel(result.SupportedReasoningLevels, result.DefaultReasoningLevel)
+	if result.DefaultReasoningLevel == "" {
+		// 旧配置允许只选工作模式。读取时补回模板默认等级，保留原配置。
+		result.DefaultReasoningLevel = profile.DefaultReasoningLevel
+		result.SupportedReasoningLevels = append([]string{profile.DefaultReasoningLevel}, result.SupportedReasoningLevels...)
+	}
 	if overrides.InputModalities != nil {
 		result.InputModalities = append([]string{}, (*overrides.InputModalities)...)
 	}
@@ -174,15 +183,19 @@ func (profile ClientModelProfile) Apply(overrides ClientModelOverrides) ClientMo
 	return result
 }
 
+func isDefaultReasoningLevel(level string) bool {
+	return level != "ultra" && level != "persistent"
+}
+
 func resolveDefaultReasoningLevel(levels []string, preferred string) string {
-	if slices.Contains(levels, preferred) {
+	if isDefaultReasoningLevel(preferred) && slices.Contains(levels, preferred) {
 		return preferred
 	}
 	if slices.Contains(levels, "medium") {
 		return "medium"
 	}
-	if len(levels) != 0 {
-		return levels[0]
+	if i := slices.IndexFunc(levels, isDefaultReasoningLevel); i >= 0 {
+		return levels[i]
 	}
 	return ""
 }

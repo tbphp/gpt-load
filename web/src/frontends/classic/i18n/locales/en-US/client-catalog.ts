@@ -26,7 +26,7 @@ export default {
       invalidDescription: 'The model description is too long. Please shorten it.',
       invalidContextWindow: 'Enter a positive safe integer.',
       invalidAutoCompactTokenLimit: 'Enter a positive safe integer.',
-      invalidReasoningLevels: 'Select at least one reasoning level.',
+      invalidReasoningLevels: 'Select at least one reasoning level other than Ultra or Persistent.',
       invalidModalities: 'Input modalities must include text.',
       invalidServiceTiers: 'Select valid service tiers.',
       invalidDefaultReasoningLevel:

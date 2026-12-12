@@ -28,6 +28,12 @@ func TestCodexClientModelUsesGPT63AstraTemplate(t *testing.T) {
 	if model["supports_reasoning_effort_updates"] != false {
 		t.Fatal("CPA has no configuration-update capability for GPT-6.3 Astra")
 	}
+	messages, _ := model["model_messages"].(map[string]any)
+	instructions, _ := messages["persistent_instructions"].(string)
+	budget, _ := messages["persistent_turn_budget"].(map[string]any)
+	if seconds, err := codexInteger(budget["budget_seconds"]); err != nil || seconds <= 0 || instructions == "" {
+		t.Fatal("Persistent requires instructions and a positive turn budget")
+	}
 }
 
 func TestCodexClientModelUsesGPT61SolTemplate(t *testing.T) {
@@ -247,6 +253,8 @@ func TestCodexClientModelReasoningDefaultStaysWithinSelectedLevels(t *testing.T)
 		{"medium fallback", []string{"high", "medium"}, nil, "medium"},
 		{"first fallback", []string{"high", "xhigh"}, nil, "high"},
 		{"manual default", []string{"low", "high"}, ptr("high"), "high"},
+		{"skip mode fallback", []string{"ultra", "high"}, nil, "high"},
+		{"legacy ultra default", []string{"low", "ultra"}, ptr("ultra"), "low"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			model, _, effective, err := BuildCodexClientModel("gpt-6.1-sol", 0, ClientModelOverrides{
@@ -256,6 +264,31 @@ func TestCodexClientModelReasoningDefaultStaysWithinSelectedLevels(t *testing.T)
 				t.Fatalf("default reasoning = %q / %v, err=%v", effective.DefaultReasoningLevel, model["default_reasoning_level"], err)
 			}
 		})
+	}
+}
+
+func TestCodexLegacyModeOverridesRemainReadable(t *testing.T) {
+	for _, test := range []struct {
+		model string
+		want  []string
+	}{
+		{"gpt-6.3-astra", []string{"low", "ultra", "persistent"}},
+		{"gpt-6.1-sol", []string{"low", "ultra"}},
+	} {
+		levels := []string{"ultra", "persistent"}
+		overrides := ClientModelOverrides{SupportedReasoningLevels: &levels, DefaultReasoningLevel: ptr("persistent")}
+		if err := overrides.Validate(); err != nil {
+			t.Fatalf("previously valid stored overrides must still load: %v", err)
+		}
+		model, _, effective, err := BuildCodexClientModel(test.model, 0, overrides)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := codexReasoningEfforts(model["supported_reasoning_levels"])
+		if err != nil || !reflect.DeepEqual(got, test.want) || !reflect.DeepEqual(effective.SupportedReasoningLevels, test.want) ||
+			model["default_reasoning_level"] != "low" || effective.DefaultReasoningLevel != "low" {
+			t.Errorf("%s: levels=%v default=%v effective=%+v", test.model, got, model["default_reasoning_level"], effective)
+		}
 	}
 }
 

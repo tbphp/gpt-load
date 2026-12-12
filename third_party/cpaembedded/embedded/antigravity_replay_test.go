@@ -15,6 +15,53 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestAntigravityResponsesKeepsParallelToolArgumentsSeparate(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		// 两个同名调用按相反顺序返回参数，后续片段仅携带 partIndex。
+		for _, parts := range []string{
+			`{"partIndex":1,"functionCall":{"name":"weather","id":"a","willContinue":true}},{"partIndex":2,"functionCall":{"name":"weather","id":"b","willContinue":true}}`,
+			`{"partIndex":2,"functionCall":{"partialArgs":[{"jsonPath":"$.city","stringValue":"London","willContinue":true}],"willContinue":true}},{"partIndex":1,"functionCall":{"partialArgs":[{"jsonPath":"$.city","stringValue":"Geneva","willContinue":true}],"willContinue":true}}`,
+			`{"partIndex":1,"functionCall":{"partialArgs":[{"jsonPath":"$.city","stringValue":""}]}},{"partIndex":2,"functionCall":{"partialArgs":[{"jsonPath":"$.city","stringValue":""}]}}`,
+		} {
+			if _, err := fmt.Fprintf(w, "data: "+`{"response":{"candidates":[{"content":{"role":"model","parts":[%s]}}]}}`+"\n\n", parts); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+		if _, err := io.WriteString(w, "data: "+`{"response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":5}}}`+"\n\n"); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	credential := AntigravityCredential{
+		Type: ProviderAntigravity, AccessToken: "synthetic", RefreshToken: "synthetic",
+		AccountID: "account", Email: "test@example.com", ProjectID: "project", Expire: time.Now().Add(time.Hour).Format(time.RFC3339),
+	}
+	body := []byte(`{"model":"gemini-3-flash","input":"weather","tools":[{"type":"function","name":"weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}`)
+	stream, err := newAntigravityHTTPExecutor(server.URL).ExecuteStreamCanonical(t.Context(), "test", credential, ExecuteRequest{
+		Model: "gemini-3-flash", Format: "openai-response", Payload: body, OriginalRequest: body,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cities := map[string]string{}
+	for chunk := range stream.Chunks {
+		if chunk.Err != nil {
+			t.Fatal(chunk.Err)
+		}
+		for _, line := range bytes.Split(chunk.Payload, []byte("\n")) {
+			event := gjson.ParseBytes(bytes.TrimPrefix(line, []byte("data:")))
+			if event.Get("type").String() == "response.output_item.done" && event.Get("item.type").String() == "function_call" {
+				cities[event.Get("item.call_id").String()] = gjson.Get(event.Get("item.arguments").String(), "city").String()
+			}
+		}
+	}
+	if len(cities) != 2 || cities["a"] != "Geneva" || cities["b"] != "London" {
+		t.Fatalf("cities by call = %v", cities)
+	}
+}
+
 func TestAntigravityReplayStaysWithinPrivateContinuityScope(t *testing.T) {
 	// 只满足 SDK 的签名格式校验，不包含真实上游数据。
 	const signature = "EjQKMgEMOdbHO0Gd+c9Mxk4ELwPGbpCEcp2mFfYYLix2UVtBH3fL8GECc4+JITVnHF4qZDsA"

@@ -26,7 +26,7 @@ export default {
       invalidDescription: 'モデル説明が長すぎます。短くしてください。',
       invalidContextWindow: '正の安全な整数を入力してください。',
       invalidAutoCompactTokenLimit: '正の安全な整数を入力してください。',
-      invalidReasoningLevels: '推論レベルを 1 つ以上選択してください。',
+      invalidReasoningLevels: 'Ultra と Persistent 以外の推論レベルを 1 つ以上選択してください。',
       invalidModalities: '入力モダリティにはテキストが必要です。',
       invalidServiceTiers: '有効なサービス階層を選択してください。',
       invalidDefaultReasoningLevel: '既定の推論レベルは選択したレベルから選んでください。',

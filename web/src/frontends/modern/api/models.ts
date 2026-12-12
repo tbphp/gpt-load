@@ -237,13 +237,16 @@ function inputModalities(value: unknown): ModelInputModality[] {
   if (!values.length || !values.includes('text')) throw new InvalidResponseError()
   return values
 }
+export function isDefaultReasoningLevel(level: ModelReasoningLevel): boolean {
+  return level !== 'ultra' && level !== 'persistent'
+}
 export function resolveDefaultReasoningLevel(
   levels: readonly ModelReasoningLevel[],
   preferred: string | undefined,
 ): ModelReasoningLevel | '' {
-  const selected = levels.find((level) => level === preferred)
+  const selected = levels.find((level) => level === preferred && isDefaultReasoningLevel(level))
   if (selected) return selected
-  return levels.includes('medium') ? 'medium' : (levels[0] ?? '')
+  return levels.includes('medium') ? 'medium' : (levels.find(isDefaultReasoningLevel) ?? '')
 }
 function profileValues(value: unknown): ModelProfileValues {
   const row = record(value)
