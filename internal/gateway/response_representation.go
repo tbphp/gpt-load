@@ -94,7 +94,10 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 	} else {
 		if input.APIKey != "" && len(input.APIKey) < redact.MinResponseSubstringBytes &&
 			responsemodel.IsConversation(input.ClientProtocol, input.Operation) {
-			shortKey = shortResponseKey{value: input.APIKey, isClientModel: input.APIKey == input.ExternalModel}
+			shortKey = shortResponseKey{
+				value: input.APIKey, isClientModel: input.APIKey == input.ExternalModel,
+				protocol: input.ClientProtocol,
+			}
 		}
 		var residualCredential bool
 		var ok bool
@@ -168,15 +171,12 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 		if !structuredOutput && input.ClientProtocol == protocol.OpenAIResponses {
 			structuredOutput = requestDeclaresJSONOutput(input.ClientProtocol, downstreamPlain)
 		}
-		restore := input.RedactionCipher.RestoreText
-		if shortKey.value != "" {
-			// 与流式路径一致，严格检查实际还原的文字，避免在未改动的协议字段中误报。
-			restore = credentialSafeRestore(restore, []string{shortKey.value})
+		// 短密钥只检查实际发生还原的完整字符串，避免在未改动的协议字段中误报。
+		ctx := unaryRestoreContext{
+			body: downstreamPlain, restore: input.RedactionCipher.RestoreText,
+			structured: structuredOutput, shortKey: shortKey.value,
 		}
-		downstreamPlain, err = restoreUnaryBusinessFields(
-			downstreamPlain, input.ClientProtocol, restore, structuredOutput,
-			newRedactionSigner(input.RedactionCipher),
-		)
+		downstreamPlain, err = ctx.restoreBody(input.ClientProtocol, newRedactionSigner(input.RedactionCipher))
 		if err != nil || int64(len(downstreamPlain)) > bodyLimit ||
 			credentialLiteralsRemain(downstreamPlain, shortKey.excludeFrom(restorationCredentialSecrets(input))) {
 			return preparedSuccessRepresentation{}, errUnaryRestore
@@ -496,6 +496,9 @@ type credentialLiteralReplacers struct {
 type shortResponseKey struct {
 	value         string
 	isClientModel bool
+	protocol      protocol.Protocol
+	// 对象字段用原始字段名，数组元素用 nil，避免业务字段名冒充协议路径。
+	path []any
 }
 
 func (k shortResponseKey) excludeFrom(secrets []string) []string {
@@ -505,26 +508,76 @@ func (k shortResponseKey) excludeFrom(secrets []string) []string {
 	return slices.DeleteFunc(slices.Clone(secrets), func(s string) bool { return s == k.value })
 }
 
+func (k shortResponseKey) at(path ...any) bool {
+	// Responses 也可以由事件的 response 字段包裹。
+	if k.protocol == protocol.OpenAIResponses && len(k.path) > 0 && k.path[0] == "response" {
+		k.path = k.path[1:]
+	}
+	return slices.Equal(k.path, path)
+}
+
+// 只有协议位置的固定标记可与短密钥同名。工具参数、元数据等业务对象没有豁免。
+func (k shortResponseKey) isMarker(field string) bool {
+	switch field {
+	case "model":
+		return k.isClientModel && k.protocol != protocol.Gemini && k.at()
+	case "modelVersion":
+		return k.isClientModel && k.protocol == protocol.Gemini && k.at()
+	}
+	switch k.protocol {
+	case protocol.OpenAICompletions:
+		switch field {
+		case "finish_reason":
+			return k.at("choices", nil) && (k.value == "stop" || k.value == "length")
+		case "type":
+			return k.at("choices", nil, "message", "content", nil) && k.value == "text" ||
+				k.at("choices", nil, "message", "tool_calls", nil) && k.value == "custom"
+		}
+	case protocol.Anthropic:
+		switch field {
+		case "type":
+			return k.at() && (k.value == "message" || k.value == "error") ||
+				k.at("content", nil) && k.value == "text"
+		case "stop_reason":
+			return k.at() && k.value == "refusal"
+		}
+	case protocol.Gemini:
+		switch field {
+		case "role":
+			return k.at("candidates", nil, "content") && k.value == "model"
+		case "finishReason":
+			return k.at("candidates", nil) && slices.Contains([]string{"STOP", "SAFETY", "OTHER", "SPII"}, k.value)
+		}
+	case protocol.OpenAIResponses:
+		item := k.at("output", nil)
+		switch field {
+		case "type":
+			return item && k.value == "message" || k.at("output", nil, "content", nil) && k.value == "refusal"
+		case "status":
+			return (k.at() || item) && (k.value == "failed" || k.value == "queued")
+		}
+	}
+	return false
+}
+
 func (r credentialLiteralReplacers) forJSONField(key string, value any) credentialLiteralReplacers {
 	if r.shortKey.value == "" {
 		return r
 	}
-	switch key {
-	case "error":
+	if key == "error" && r.shortKey.at() {
 		// 成功响应也可能带有 error: null。仅在实际错误内容中恢复严格匹配。
 		switch value.(type) {
 		case string, map[string]any, []any:
 			return *r.strict
 		}
-	case "model", "modelVersion":
-		if r.shortKey.isClientModel && value == r.shortKey.value {
+	}
+	switch item := value.(type) {
+	case string:
+		if item == r.shortKey.value && r.shortKey.isMarker(key) {
 			r.shortKey = shortResponseKey{}
 		}
-	case "role", "type", "object", "status", "finish_reason", "finishReason", "stop_reason":
-		// 保留 stop、text 等协议标记，仍检查对象内部的业务字段。
-		if value == r.shortKey.value {
-			r.shortKey = shortResponseKey{}
-		}
+	case map[string]any, []any:
+		r.shortKey.path = append(r.shortKey.path, key)
 	}
 	return r
 }
@@ -653,6 +706,9 @@ func rewriteJSONCredentialLiterals(
 		return nil, false, false, true
 	case []any:
 		changed := false
+		if replacers.shortKey.value != "" {
+			replacers.shortKey.path = append(replacers.shortKey.path, nil)
+		}
 		for index, item := range typed {
 			rewritten, itemChanged, residual, ok := rewriteJSONCredentialLiterals(
 				item,

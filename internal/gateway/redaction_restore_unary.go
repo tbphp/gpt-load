@@ -34,6 +34,7 @@ type unaryRestoreContext struct {
 	body       []byte
 	restore    func(string) (string, error)
 	structured bool
+	shortKey   string
 	patches    []unaryRestorePatch
 	// handled 记录已按协议语义处理过的值，通用还原跳过这些位置。
 	handled []unaryRestoreRange
@@ -53,7 +54,13 @@ func restoreUnaryBusinessFields(
 	structuredOutput bool,
 	signers ...*redactionSigner,
 ) ([]byte, error) {
-	if restore == nil {
+	ctx := unaryRestoreContext{body: body, restore: restore, structured: structuredOutput}
+	return ctx.restoreBody(clientProtocol, signers...)
+}
+
+func (ctx *unaryRestoreContext) restoreBody(clientProtocol protocol.Protocol, signers ...*redactionSigner) ([]byte, error) {
+	body := ctx.body
+	if ctx.restore == nil {
 		return body, nil
 	}
 	switch clientProtocol {
@@ -67,7 +74,6 @@ func restoreUnaryBusinessFields(
 	if len(body) > maxUnaryRestoreBytes || !json.Valid(body) || !utf8.Valid(body) {
 		return nil, errUnaryRestore
 	}
-	ctx := unaryRestoreContext{body: body, restore: restore, structured: structuredOutput}
 	root := gjson.ParseBytes(body)
 	var err error
 	switch clientProtocol {
@@ -413,7 +419,7 @@ func (ctx *unaryRestoreContext) embeddedJSON(value gjson.Result, required bool) 
 			return nil
 		}
 		// 与 delta 共用字符串/转义边界，普通 JSON 截断不等于密文截断。
-		doc := redactionStreamDocument{}
+		doc := redactionStreamDocument{unaryShortKey: ctx.shortKey}
 		prefix, err := doc.push(value.Str, ctx.restore)
 		if err != nil {
 			return errUnaryRestore
@@ -505,6 +511,9 @@ func (ctx *unaryRestoreContext) restoreString(
 	}
 	if restored == value.Str {
 		return nil
+	}
+	if ctx.shortKey != "" && strings.Contains(restored, ctx.shortKey) {
+		return errUnaryRestore
 	}
 	encoded, err := json.Marshal(restored)
 	if err != nil {

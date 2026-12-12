@@ -18,6 +18,8 @@ type redactionStreamDocument struct {
 	changed   bool
 	invalid   bool
 	last      *redactionStreamField
+	// 仅在一次送入全部截断参数的非流式响应中启用。
+	unaryShortKey string
 }
 
 func (doc *redactionStreamDocument) push(fragment string, restore func(string) (string, error)) (string, error) {
@@ -55,9 +57,16 @@ func (doc *redactionStreamDocument) push(fragment string, restore func(string) (
 		}
 		end, closed := redactionJSONStringSegment(input)
 		raw := input[:end]
-		text, err := doc.restoreSegment(raw, closed, restore)
+		// 非流式快照已到末尾，即使缺少结束引号也要先拼回待定的普通字符。
+		text, err := doc.restoreSegment(raw, closed || doc.unaryShortKey != "", restore)
 		if err != nil {
 			return "", err
+		}
+		if doc.unaryShortKey != "" && text != raw {
+			var decoded string
+			if json.Unmarshal([]byte(`"`+text+`"`), &decoded) != nil || strings.Contains(decoded, doc.unaryShortKey) {
+				return "", errRedactionStream
+			}
 		}
 		out.WriteString(text)
 		if !closed {

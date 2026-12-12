@@ -81,6 +81,77 @@ func TestChatShortAPIKeyMatchesRequestedModel(t *testing.T) {
 	assertJSONEqual(t, string(got.downstream), `{"model":"test","choices":[{"message":{"content":"[REDACTED]"}}]}`)
 }
 
+func TestShortAPIKeyUsesProtocolPositions(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		dialect    dialect.Dialect
+		key        string
+		body, want string
+	}{
+		{
+			"Anthropic tool input", dialect.NewAnthropic(), "q7z",
+			`{"type":"message","content":[{"type":"tool_use","name":"lookup","input":{"type":"q7z","status":"q7z","value":"q7z"}}]}`,
+			`{"type":"message","content":[{"type":"tool_use","name":"lookup","input":{"type":"[REDACTED]","status":"[REDACTED]","value":"[REDACTED]"}}]}`,
+		},
+		{
+			"Gemini tool argument named role", dialect.NewGemini(), "model",
+			`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"lookup","args":{"role":"model","type":"model"}}}]}}]}`,
+			`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"lookup","args":{"role":"[REDACTED]","type":"[REDACTED]"}}}]}}]}`,
+		},
+		{
+			"Gemini business error", dialect.NewGemini(), "a",
+			`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup","args":{"error":{"retryable":false}}}}]}}]}`,
+			"",
+		},
+		{
+			"Anthropic content type", dialect.NewAnthropic(), "text",
+			`{"content":[{"type":"text","text":"text"}]}`,
+			`{"content":[{"type":"text","text":"[REDACTED]"}]}`,
+		},
+		{
+			"Chat marker and business field", dialect.NewOpenAI(), "stop",
+			`{"choices":[{"finish_reason":"stop","message":{"metadata":{"finish_reason":"stop"}}}]}`,
+			`{"choices":[{"finish_reason":"stop","message":{"metadata":{"finish_reason":"[REDACTED]"}}}]}`,
+		},
+		{
+			"Chat custom tool", dialect.NewOpenAI(), "custom",
+			`{"choices":[{"message":{"tool_calls":[{"type":"custom","custom":{"name":"lookup","input":"custom"}}]}}]}`,
+			`{"choices":[{"message":{"tool_calls":[{"type":"custom","custom":{"name":"lookup","input":"[REDACTED]"}}]}}]}`,
+		},
+		{
+			"Responses output and metadata", dialect.NewOpenAIResponses(), "message",
+			`{"output":[{"type":"message","metadata":{"type":"message"}}]}`,
+			`{"output":[{"type":"message","metadata":{"type":"[REDACTED]"}}]}`,
+		},
+		{
+			"Responses error envelope", dialect.NewOpenAIResponses(), "q7z",
+			`{"response":{"error":{"message":"invalid q7z!"}},"metadata":{"error":"notes q7z!"}}`,
+			`{"response":{"error":{"message":"invalid [REDACTED]!"}},"metadata":{"error":"notes q7z!"}}`,
+		},
+		{
+			"Unknown marker value", dialect.NewAnthropic(), "q7z",
+			`{"content":[{"type":"q7z"}]}`,
+			`{"content":[{"type":"[REDACTED]"}]}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := ForwardInput{APIKey: tc.key, Dialect: tc.dialect, ClientProtocol: tc.dialect.Protocol(), Operation: execution.OperationChatCompletion}
+			if in.ClientProtocol == protocol.OpenAIResponses {
+				in.Operation = execution.OperationResponsesCreate
+			}
+			got, err := (&responseProcessor{}).prepareSuccessRepresentation(in, http.StatusOK, nil, []byte(tc.body), []string{tc.key})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				tc.want = tc.body
+			}
+			assertJSONEqual(t, string(got.downstream), tc.want)
+			assertJSONEqual(t, string(got.inspectable), tc.want)
+		})
+	}
+}
+
 func TestChatSuccessRedactsWholeShortKeyAndOtherCredentials(t *testing.T) {
 	input := executionForwardInput()
 	input.APIKey = "short-7"
@@ -141,6 +212,41 @@ func TestChatShortAPIKeyChecksRestoredText(t *testing.T) {
 		} else if !errors.Is(err, errUnaryRestore) {
 			t.Fatalf("expected credential conflict on restore, got %v", err)
 		}
+	}
+}
+
+func TestShortAPIKeyChecksAssembledToolArguments(t *testing.T) {
+	input := executionForwardInput()
+	input.APIKey = "abc"
+	input.Credential = execution.NewCredentialSnapshot(1, 1, 1, []byte(`{"api_key":"abc"}`))
+	input.RedactionCipher = websocketRedactionTestCipher(t)
+	token, err := input.RedactionCipher.EncryptToken("ab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, args, want string
+	}{
+		{"complete", `{"x":"` + token + `c"}`, ""},
+		{"truncated", `{"x":"` + token + `c`, ""},
+		{"escaped suffix", `{"x":"` + token + `\u0063","y":`, ""},
+		{"separate values", `{"abc":"keep abc","x":"` + token + `","y":"c`, `{"abc":"keep abc","x":"ab","y":"c`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := redactionBoundaryJSON(t, map[string]any{"choices": []any{map[string]any{
+				"message": redactionBoundaryTool(tc.args), "finish_reason": "length",
+			}}})
+			got, err := (&responseProcessor{}).prepareSuccessRepresentation(input, http.StatusOK, nil, body, []string{input.APIKey})
+			if tc.want == "" {
+				if !errors.Is(err, errUnaryRestore) || len(got.downstream) != 0 {
+					t.Fatalf("expected a blocked credential conflict, got %v", err)
+				}
+				return
+			}
+			if err != nil || gjson.GetBytes(got.downstream, "choices.0.message.tool_calls.0.function.arguments").Str != tc.want {
+				t.Fatalf("safe partial arguments changed or rejected: %v", err)
+			}
+		})
 	}
 }
 
