@@ -44,6 +44,10 @@ func standardRequest(
 		selected = NewOpenAIEmbeddings()
 		request.Path = openAIEmbeddingsPath
 		body = map[string]any{"model": model, "input": ""}
+	case protocol.OpenAIDecisions:
+		selected = NewOpenAIDecisions()
+		request.Path = openAIDecisionsPath
+		body = map[string]any{"model": model, "input": "", "questions": []any{}}
 	case protocol.Rerank:
 		selected = NewRerank()
 		request.Path = rerankPath

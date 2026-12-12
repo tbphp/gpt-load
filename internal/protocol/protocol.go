@@ -8,12 +8,15 @@ const (
 	OpenAIResponses   Protocol = "openai-responses"
 	OpenAIImages      Protocol = "openai-images"
 	OpenAIEmbeddings  Protocol = "openai-embeddings"
-	CodexLive         Protocol = "codex-live"
-	Rerank            Protocol = "rerank"
-	Decisions         Protocol = "decisions"
-	Anthropic         Protocol = "anthropic"
-	Gemini            Protocol = "gemini"
-	GeminiEmbeddings  Protocol = "gemini-embeddings"
+	// OpenAIDecisions 表示 OpenAI 兼容的 Decisions（POST /v1/decisions），
+	// 仅读取并改写 model 字段，请求与响应原样透传。
+	OpenAIDecisions  Protocol = "openai-decisions"
+	CodexLive        Protocol = "codex-live"
+	Rerank           Protocol = "rerank"
+	Decisions        Protocol = "decisions"
+	Anthropic        Protocol = "anthropic"
+	Gemini           Protocol = "gemini"
+	GeminiEmbeddings Protocol = "gemini-embeddings"
 	// GeminiDecisions 表示 Google Gemini 原生 Decisions（POST /v1beta/decisions），
 	// 与 Jev 格式的 Decisions 是两套请求格式。
 	GeminiDecisions Protocol = "gemini-decisions"
@@ -27,7 +30,7 @@ const (
 
 func (p Protocol) Valid() bool {
 	switch p {
-	case OpenAICompletions, OpenAIResponses, OpenAIImages, OpenAIEmbeddings, CodexLive, Rerank, Decisions,
+	case OpenAICompletions, OpenAIResponses, OpenAIImages, OpenAIEmbeddings, OpenAIDecisions, CodexLive, Rerank, Decisions,
 		AudioSpeech, Anthropic, Gemini, GeminiEmbeddings, GeminiDecisions, Mistral:
 		return true
 	default:
@@ -37,7 +40,7 @@ func (p Protocol) Valid() bool {
 
 func (p Protocol) DataPlaneEnabled() bool {
 	switch p {
-	case OpenAICompletions, OpenAIResponses, OpenAIImages, OpenAIEmbeddings, CodexLive, Rerank, Decisions,
+	case OpenAICompletions, OpenAIResponses, OpenAIImages, OpenAIEmbeddings, OpenAIDecisions, CodexLive, Rerank, Decisions,
 		AudioSpeech, Anthropic, Gemini, GeminiEmbeddings, GeminiDecisions, Mistral:
 		return true
 	default:
@@ -55,6 +58,7 @@ func DataPlaneProtocols() []Protocol {
 		OpenAIResponses,
 		OpenAIImages,
 		OpenAIEmbeddings,
+		OpenAIDecisions,
 		CodexLive,
 		Rerank,
 		Decisions,

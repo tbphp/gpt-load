@@ -91,6 +91,7 @@
   --modern-protocol-responses: light-dark(#3564ae, #95baff);
   --modern-protocol-images: light-dark(#8752a8, #d0a7eb);
   --modern-protocol-embeddings: light-dark(#177985, #80cdd7);
+  --modern-protocol-openai-decisions: light-dark(#94418b, #f3a0e3);
   --modern-protocol-live: light-dark(#75529a, #cbb1e9);
   --modern-protocol-rerank: light-dark(#a34c70, #eda7c2);
   --modern-protocol-speech: light-dark(#8f6a10, #e6c56b);

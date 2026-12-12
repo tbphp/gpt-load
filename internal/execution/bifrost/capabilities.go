@@ -36,6 +36,11 @@ func (manager *RuntimeManager) ValidateRouteCapability(
 }
 
 func convertedRouteImplemented(providerKind channel.ProviderKind, clientProtocol protocol.Protocol, operation execution.Operation) bool {
+	// Azure 按转换路由声明，创建和探测都由云 provider 原样转发。
+	if clientProtocol == protocol.OpenAIDecisions {
+		return providerKind == channel.ProviderAzureOpenAI &&
+			(operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe)
+	}
 	switch operation {
 	case execution.OperationImagesGenerate:
 		return providerKind == channel.ProviderGemini && clientProtocol == protocol.OpenAIImages
@@ -69,6 +74,10 @@ func nativeRouteImplemented(
 	clientProtocol protocol.Protocol,
 	operation execution.Operation,
 ) bool {
+	if clientProtocol == protocol.OpenAIDecisions {
+		return (providerKind == channel.ProviderOpenAI || providerKind == channel.ProviderOpenAICompatible) &&
+			(operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe)
+	}
 	if clientProtocol == protocol.Decisions {
 		if providerKind == channel.ProviderJev && operation == execution.OperationListModels {
 			return true

@@ -198,6 +198,51 @@ func TestRedactionCoversDecisionsQuestionsNamedLikeFields(t *testing.T) {
 	}
 }
 
+func TestOpenAIDecisionsRedactsJSONAndPreservesMedia(t *testing.T) {
+	// 把正文替换成期望值，题名、选项值、JSON 键和图片地址均应保持原样。
+	payload := func(text string) []byte {
+		return []byte(strings.ReplaceAll(`{
+			"model":"public",
+			"input":[
+				{"role":"user","content":[
+					{"type":"input_json","data":{"private-value":"TEXT","body":["TEXT",{"type":"input_image","image_url":"TEXT","signature":"TEXT"}],"n":1.2300}},
+					{"type":"input_image","image_url":"https://cdn.example.com/private-value.jpg"}
+				]},
+				{"type":"custom_tool_call","call_id":"call-1","name":"lookup","input":"TEXT"},
+				{"type":"custom_tool_call_output","call_id":"call-1","output":[
+					{"type":"input_text","text":"TEXT"},
+					{"type":"input_image","image_url":"https://cdn.example.com/private-value.jpg"}
+				]}
+			],
+			"questions":[{"type":"choice","name":"private-value","instructions":[
+				{"type":"input_text","text":"TEXT"},
+				{"type":"input_json","data":[{"metadata":{"role":"TEXT","id":"TEXT"}}]},
+				{"type":"input_image","image_url":"https://cdn.example.com/private-value.jpg"}
+			],"choices":[{"value":"private-value","description":"TEXT"},{"value":"other"}]}]
+		}`, "TEXT", text))
+	}
+	body := payload("private-value")
+	replace, err := Compile([]Rule{{Pattern: "private-value", Replacement: "[VALUE]"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := replace.ApplyDecisions(body); err != nil || !bytes.Equal(got, payload("[VALUE]")) {
+		t.Errorf("replacement = %s, err = %v", got, err)
+	}
+	cipher := syntheticRedactionCipher(t)
+	encrypt, err := Compile([]Rule{{Pattern: "private-value", Mode: ModeEncrypt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := cipher.EncryptToken("private-value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := encrypt.ApplyDecisionsWithCipher(body, cipher); err != nil || !bytes.Equal(got, payload(token)) {
+		t.Errorf("encryption = %s, err = %v", got, err)
+	}
+}
+
 func TestRedactionPreservesResponsesToolOutputContentBlockMetadata(t *testing.T) {
 	c, _ := Compile([]Rule{{Pattern: `private|[0-9]+|input_image|input_file`, Replacement: "[VALUE]"}})
 	body := []byte(`{"input":[{"type":"function_call_output","call_id":"call-123","output":[{"type":"input_text","text":"private 123"},{"type":"input_image","file_id":"file-123","image_url":"https://example.com/private/123"},{"type":"input_file","file_id":"file-456","file_data":"private123","filename":"private123.txt"}]}]}`)

@@ -168,6 +168,7 @@ func BuildContainer(configure ...func(*dig.Container) error) (*dig.Container, er
 		dialect.NewOpenAIResponses,
 		dialect.NewOpenAIImages,
 		dialect.NewOpenAIEmbeddings,
+		dialect.NewOpenAIDecisions,
 		dialect.NewRerank,
 		dialect.NewDecisions,
 		dialect.NewAnthropic,
@@ -181,6 +182,7 @@ func BuildContainer(configure ...func(*dig.Container) error) (*dig.Container, er
 			openAIResponses *dialect.OpenAIResponses,
 			openAIImages *dialect.OpenAIImages,
 			openAIEmbeddings *dialect.OpenAIEmbeddings,
+			openAIDecisions *dialect.OpenAIDecisions,
 			rerank *dialect.Rerank,
 			decisions *dialect.Decisions,
 			anthropic *dialect.Anthropic,
@@ -191,7 +193,7 @@ func BuildContainer(configure ...func(*dig.Container) error) (*dig.Container, er
 			mistral *dialect.Mistral,
 		) dialect.Set {
 			return dialect.NewSet(
-				openAI, openAIResponses, openAIImages, openAIEmbeddings, rerank, decisions, anthropic, gemini, geminiEmbeddings,
+				openAI, openAIResponses, openAIImages, openAIEmbeddings, openAIDecisions, rerank, decisions, anthropic, gemini, geminiEmbeddings,
 				geminiDecisions, audioSpeech, mistral,
 			)
 		},
