@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"gpt-load/internal/protocol"
 	"gpt-load/internal/usage"
 )
 
@@ -76,18 +77,22 @@ func (e *openAIUsageStreamExtractor) Finalize() (usage.Result, bool) {
 }
 
 func openAIUsagePatch(root map[string]json.RawMessage, final bool) (usage.Patch, bool) {
-	patch, found := openAITokenUsagePatch(root, "prompt_tokens", "completion_tokens")
+	patch, found := openAITokenUsagePatch(root, protocol.OpenAICompletions)
 	patch.Final = final && found
 	return patch, found
 }
 
 // Chat 和 Decisions 都把缓存读写计入输入总量，字段名前缀不同。
-func openAITokenUsagePatch(root map[string]json.RawMessage, inputField, outputField string) (usage.Patch, bool) {
+func openAITokenUsagePatch(root map[string]json.RawMessage, clientProtocol protocol.Protocol) (usage.Patch, bool) {
 	usageObject, diagnostics := usageOptionalObject(root, "usage")
 	if usageObject == nil {
 		return usage.Patch{Diagnostics: diagnostics}, false
 	}
 
+	inputField, outputField := "prompt_tokens", "completion_tokens"
+	if clientProtocol == protocol.OpenAIDecisions {
+		inputField, outputField = "input_tokens", "output_tokens"
+	}
 	prompt, promptDiagnostics := usageInteger(usageObject, inputField, true)
 	diagnostics.Merge(promptDiagnostics)
 	completion, completionDiagnostics := usageInteger(usageObject, outputField, true)
@@ -153,6 +158,10 @@ func openAITokenUsagePatch(root map[string]json.RawMessage, inputField, outputFi
 		patch.Output = completion
 	}
 
+	// Decisions 会丢弃总量矛盾的用量，缺少任一分项时不能按零核对总量。
+	if clientProtocol == protocol.OpenAIDecisions && (prompt == nil || completion == nil) {
+		return patch, true
+	}
 	tokens := usage.Tokens{}
 	if patch.UncachedInput != nil {
 		tokens.UncachedInput = *patch.UncachedInput

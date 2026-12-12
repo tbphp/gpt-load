@@ -47,7 +47,7 @@ func (*OpenAIDecisions) ExtractUsage(body []byte) (usage.Result, error) {
 	if err != nil {
 		return usage.Result{}, fmt.Errorf("decode OpenAI Decisions usage response")
 	}
-	patch, _ := openAITokenUsagePatch(root, "input_tokens", "output_tokens")
+	patch, _ := openAITokenUsagePatch(root, protocol.OpenAIDecisions)
 	// 延续决策协议的完整性约束，计数无效或总量矛盾时不据此估价。
 	if !usageIntegerUsable(patch.Diagnostics) || patch.Diagnostics.Has(usage.DiagnosticInconsistentTotal) {
 		return usage.Result{State: usage.StateMissing, Diagnostics: patch.Diagnostics}, nil

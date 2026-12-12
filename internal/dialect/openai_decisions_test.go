@@ -135,6 +135,16 @@ func TestOpenAIDecisionsUsage(t *testing.T) {
 			body: `{"usage":{"input_tokens":7}}`,
 			want: usage.Tokens{UncachedInput: 7}, state: usage.StatePartial, diagnostic: usage.DiagnosticMissingRequiredField,
 		},
+		{
+			name: "total with missing output",
+			body: `{"usage":{"input_tokens":7,"total_tokens":8}}`,
+			want: usage.Tokens{UncachedInput: 7}, state: usage.StatePartial, diagnostic: usage.DiagnosticMissingRequiredField,
+		},
+		{
+			name: "total with missing input",
+			body: `{"usage":{"output_tokens":1,"total_tokens":8}}`,
+			want: usage.Tokens{Output: 1}, state: usage.StatePartial, diagnostic: usage.DiagnosticMissingRequiredField,
+		},
 		{name: "missing", body: `{"answers":[]}`, state: usage.StateMissing},
 		{
 			name:  "inconsistent total",
@@ -159,6 +169,9 @@ func TestOpenAIDecisionsUsage(t *testing.T) {
 			}
 			if test.diagnostic != "" && !got.Diagnostics.Has(test.diagnostic) {
 				t.Fatalf("missing %s in %#v", test.diagnostic, got.Diagnostics)
+			}
+			if test.state == usage.StatePartial && got.Diagnostics.Has(usage.DiagnosticInconsistentTotal) {
+				t.Fatalf("partial usage reported an inconsistent total: %#v", got.Diagnostics)
 			}
 		})
 	}
