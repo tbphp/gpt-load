@@ -8,7 +8,7 @@ import { discoverGroupModels } from '@modern/api/group-detail'
 import type { ModelCandidate } from '@modern/api/model-discovery'
 import { AppButton, AppConfirmDialog, AppNotice, AppSegmentedControl } from '@modern/components/ui'
 import { useApiClient } from '@shared/http/client-context'
-import { modelErrors, type GroupDraftModel } from './group-create-rules'
+import { modelErrors, modelRoutes, newModel, type GroupDraftModel } from './group-create-rules'
 
 const props = defineProps<{ groupId: number; models: readonly GroupDraftModel[] }>()
 const emit = defineEmits<{ close: []; confirm: [models: GroupDraftModel[]] }>()
@@ -42,37 +42,31 @@ const modes = computed(() =>
 const live = computed(() =>
   (candidates.value ?? []).filter((model) => model.sources.includes('live')),
 )
-const additions = computed(() =>
-  mode.value === 'cleanup'
-    ? []
-    : live.value.filter((model) => !current.some((item) => item.id.trim() === model.id)),
-)
 const removals = computed(() =>
   mode.value === 'add'
     ? []
     : current.filter((model) => !live.value.some((item) => item.id === model.id.trim())),
 )
-const next = computed<GroupDraftModel[]>(() => {
+const retained = computed(() => {
   const removed = new Set(removals.value.map((model) => model.key))
+  return current.filter((model) => !removed.has(model.key))
+})
+const additions = computed(() => {
+  if (mode.value === 'cleanup') return []
+  const routes = modelRoutes(retained.value)
+  return live.value.filter((model) => !routes.has(model.id))
+})
+const next = computed<GroupDraftModel[]>(() => {
   let key = Math.max(-1, ...current.map((model) => model.key)) + 1
   return [
-    ...current.filter((model) => !removed.has(model.key)),
-    ...additions.value.map((model) => ({
-      id: model.id,
-      alias: '',
-      key: key++,
-      origin: 'discovery' as const,
-    })),
+    ...retained.value,
+    ...additions.value.map((model) => newModel(model.id, key++, 'discovery')),
   ]
 })
 const conflicts = computed(() => {
   const errors = modelErrors(next.value)
   return [
-    ...new Set(
-      next.value
-        .filter((model) => errors.has(model.key))
-        .map((model) => model.alias.trim() || model.id.trim()),
-    ),
+    ...new Set(next.value.filter((model) => errors.has(model.key)).map((model) => model.id.trim())),
   ]
 })
 async function load(): Promise<void> {
@@ -135,7 +129,9 @@ onScopeDispose(() => controller?.abort())
         <section class="modern-model-sync-removals">
           <h3>{{ t('groupWorkflows.removals', { count: n(removals.length) }) }}</h3>
           <ul>
-            <li v-for="model in removals" :key="model.key">{{ model.alias || model.id }}</li>
+            <li v-for="model in removals" :key="model.key">
+              {{ [model.id, ...model.aliases].join(' · ') }}
+            </li>
           </ul>
         </section>
       </div>

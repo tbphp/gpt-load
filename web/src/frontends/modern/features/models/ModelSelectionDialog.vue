@@ -29,7 +29,7 @@ import ModelPriceBadge from './ModelPriceBadge.vue'
 
 const props = defineProps<{
   candidates: readonly ModelCandidate[]
-  currentIds: readonly string[]
+  current: ReadonlyMap<string, readonly string[]>
   loading: boolean
   error?: string
 }>()
@@ -107,7 +107,6 @@ const frame = ref<InstanceType<typeof AppListFrame>>()
 const checkboxes = new Map<string, { focus(): void }>()
 const filtering = ref(false)
 const feedback = useLoadingFeedback(filtering)
-const current = computed(() => new Set(props.currentIds.map((id) => id.trim())))
 const sources = computed(() =>
   ['all', 'live', 'catalog'].map((value) => ({
     value,
@@ -131,12 +130,12 @@ const filtered = computed(() => {
       terms.every((term) => text.includes(term)) &&
       (source.value === 'all' || candidate.sources.some((item) => item === source.value)) &&
       (pricing.value === 'all' || candidate.pricingStatus === pricing.value) &&
-      (scope.value === 'all' || !current.value.has(candidate.id))
+      (scope.value === 'all' || !props.current.has(candidate.id))
     )
   })
 })
 const eligible = computed(() =>
-  filtered.value.filter((candidate) => !current.value.has(candidate.id)),
+  filtered.value.filter((candidate) => !props.current.has(candidate.id)),
 )
 const selectedVisible = computed(
   () => eligible.value.filter((candidate) => selected.value.has(candidate.id)).length,
@@ -187,11 +186,11 @@ watch([search, source, pricing, scope, page, pageSize], async () => {
   filtering.value = false
 })
 watch(
-  () => [props.candidates, props.currentIds] as const,
+  () => [props.candidates, props.current] as const,
   () => {
     const valid = new Set(props.candidates.map((item) => item.id))
     selected.value = new Set(
-      [...selected.value].filter((id) => valid.has(id) && !current.value.has(id)),
+      [...selected.value].filter((id) => valid.has(id) && !props.current.has(id)),
     )
   },
   { immediate: true },
@@ -212,7 +211,7 @@ function resetFilters(): void {
   filters.value.forEach((item) => removeFilter(item.key))
 }
 function toggle(id: string, value: boolean): void {
-  if (props.loading || current.value.has(id)) return
+  if (props.loading || props.current.has(id)) return
   const next = new Set(selected.value)
   if (value) next.add(id)
   else next.delete(id)
@@ -234,7 +233,7 @@ function checkboxRef(id: string, element: unknown): void {
 function navigate(event: KeyboardEvent, id?: string, offset = 1): void {
   if (event.isComposing || props.loading) return
   event.preventDefault()
-  const available = rows.value.filter((candidate) => !current.value.has(candidate.id))
+  const available = rows.value.filter((candidate) => !props.current.has(candidate.id))
   const index =
     id === undefined ? 0 : available.findIndex((candidate) => candidate.id === id) + offset
   const candidate = available[Math.max(0, Math.min(index, available.length - 1))]
@@ -245,7 +244,7 @@ function confirm(): void {
   emit(
     'confirm',
     props.candidates.filter(
-      (candidate) => selected.value.has(candidate.id) && !current.value.has(candidate.id),
+      (candidate) => selected.value.has(candidate.id) && !props.current.has(candidate.id),
     ),
   )
 }
@@ -384,7 +383,14 @@ useLoadingActivity(() => filtering.value || props.loading)
             <span class="modern-model-selection-columns">
               <span class="modern-model-selection-identity">
                 <AppOverflowText :text="candidate.id" wrap-on-mobile />
-                <small v-if="current.has(candidate.id)">{{ t('modelSelection.added') }}</small>
+                <small v-if="current.get(candidate.id)?.some((id) => id !== candidate.id)">
+                  {{
+                    t('modelSelection.routesTo', {
+                      targets: current.get(candidate.id)?.join(' · '),
+                    })
+                  }}
+                </small>
+                <small v-else-if="current.has(candidate.id)">{{ t('modelSelection.added') }}</small>
                 <small v-else-if="candidate.name !== candidate.id"
                   ><AppOverflowText :text="candidate.name"
                 /></small>
@@ -496,6 +502,7 @@ useLoadingActivity(() => filtering.value || props.loading)
   font-size: var(--modern-font-size-body);
 }
 .modern-model-selection-identity small {
+  overflow-wrap: anywhere;
   color: var(--modern-muted);
   font-size: var(--modern-font-size-small);
 }

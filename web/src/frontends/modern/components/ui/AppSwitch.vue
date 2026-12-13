@@ -10,6 +10,7 @@ withDefaults(
   defineProps<{
     modelValue: boolean
     label: string
+    disableHover?: boolean
     disabled?: boolean
     loading?: boolean
     size?: 'xxs' | 'sm' | 'md'
@@ -20,12 +21,12 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
 </script>
 
 <template>
-  <AppTooltip :label="label">
+  <AppTooltip :label="label" :disabled="disableHover">
     <button
       :ref="forwardRef"
       v-bind="$attrs"
       class="modern-switch"
-      :class="`modern-switch--${size}`"
+      :class="[`modern-switch--${size}`, { 'is-static': disableHover }]"
       type="button"
       role="switch"
       :aria-label="label"
@@ -89,7 +90,7 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
   box-shadow: var(--modern-shadow-thumb);
   transition: transform var(--modern-motion-fast) var(--modern-motion-ease);
 }
-.modern-switch:hover:not(:disabled) .modern-switch-track.is-on {
+.modern-switch:hover:not(:disabled, .is-static) .modern-switch-track.is-on {
   background: var(--modern-action-hover);
 }
 .modern-switch:focus-visible {

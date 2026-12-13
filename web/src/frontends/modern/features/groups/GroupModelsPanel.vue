@@ -16,7 +16,7 @@ import type { GroupRow } from '@modern/api/groups'
 import type { ModelCandidate } from '@modern/api/model-discovery'
 import { AppButton, AppCollectionState } from '@modern/components/ui'
 import { useApiClient } from '@shared/http/client-context'
-import { modelErrors, type GroupDraftModel } from './group-create-rules'
+import { groupModels, modelMappings, modelErrors, type GroupDraftModel } from './group-create-rules'
 import GroupModelPicker from './GroupModelPicker.vue'
 import GroupWorkspacePanel from './GroupWorkspacePanel.vue'
 import GroupModelSyncDialog from './GroupModelSyncDialog.vue'
@@ -53,18 +53,14 @@ const discoveryError = ref('')
 const picker = ref<InstanceType<typeof GroupModelPicker>>()
 const controller = new AbortController()
 let discovery: AbortController | undefined
-const signature = () => JSON.stringify(draft.value.map(({ id, alias }) => ({ id, alias })))
+const signature = () => JSON.stringify(modelMappings(draft.value))
 const dirty = computed(() => initialized.value && signature() !== baseline.value)
 watch(
-  query.data,
+  // 行内输入尚未写入草稿，结束编辑后再按 dirty 状态接收最新查询结果。
+  () => (picker.value?.editingAlias ? undefined : query.data.value),
   (models) => {
     if (!models || dirty.value || saving.value) return
-    draft.value = models.map((model, key) => ({
-      key,
-      id: model.id,
-      alias: model.alias,
-      origin: 'configured',
-    }))
+    draft.value = groupModels(models)
     baseline.value = signature()
     initialized.value = true
   },
@@ -109,11 +105,15 @@ async function save(): Promise<void> {
   cancelDiscovery()
   try {
     await cache.cancelQueries({ queryKey: groupModelsKey(props.group.id) })
-    const result = await saveGroupModels(client, props.group.id, draft.value, controller.signal)
+    const result = await saveGroupModels(
+      client,
+      props.group.id,
+      modelMappings(draft.value, query.data.value),
+      controller.signal,
+    )
     if (controller.signal.aborted) return
     baseline.value = signature()
     cache.setQueryData(groupModelsKey(props.group.id), result)
-    void cache.invalidateQueries({ queryKey: ['modern', 'group-model-names', props.group.id] })
     emit('saved')
     emit('close')
   } catch {

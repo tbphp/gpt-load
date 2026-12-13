@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ListChecks, Plus, Search, Trash2 } from '@lucide/vue'
+import { Check, ListChecks, Pencil, Plus, Search, Trash2, X } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ModelCandidate } from '@modern/api/model-discovery'
@@ -9,6 +9,8 @@ import {
   AppIconButton,
   AppListFrame,
   AppPagination,
+  AppSwitch,
+  AppTag,
   AppTextField,
 } from '@modern/components/ui'
 import { useURLState, positivePage } from '@modern/app/url-state'
@@ -16,7 +18,17 @@ import { useLoadingActivity, useLoadingFeedback } from '@modern/components/ui/lo
 import ModelSelectionDialog from '../models/ModelSelectionDialog.vue'
 import ModelSourceBadges from '../models/ModelSourceBadges.vue'
 import ModelPriceBadge from '../models/ModelPriceBadge.vue'
-import { modelErrors, type GroupDraftModel } from './group-create-rules'
+import {
+  newModel,
+  modelAliases,
+  displayModelClients,
+  removeModelAlias,
+  renameModelAlias,
+  sortModelsForDisplay,
+  modelRoutes,
+  modelErrors,
+  type GroupDraftModel,
+} from './group-create-rules'
 
 const props = defineProps<{
   layout?: 'form' | 'list'
@@ -81,18 +93,39 @@ const filtering = ref(false)
 const feedback = useLoadingFeedback(filtering)
 let trigger: HTMLElement | undefined
 let nextKey = 1
+// 固定每行进入表单时的排序锚点，避免编辑模型 ID 或新建空行时位置跳动失焦。
+const sortAnchors = new Map<number, string>()
+function syncSortAnchors(items: readonly GroupDraftModel[]): void {
+  const active = new Set(items.map((item) => item.key))
+  for (const key of sortAnchors.keys()) {
+    if (!active.has(key)) sortAnchors.delete(key)
+  }
+  for (const item of items) {
+    if (!sortAnchors.has(item.key)) sortAnchors.set(item.key, item.id.trim())
+  }
+}
+watch(models, syncSortAnchors, { immediate: true, flush: 'sync' })
+const routes = computed(() => modelRoutes(models.value))
 const errors = computed(() => modelErrors(models.value))
 const candidatesByID = computed(
   () => new Map(props.candidates.map((candidate) => [candidate.id, candidate])),
 )
+const orderedModels = computed(() => {
+  void props.connectionRevision
+  return sortModelsForDisplay(models.value, sortAnchors)
+})
 const filtered = computed(() => {
   const terms = search.value.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean)
-  return models.value.filter((model) =>
-    terms.every((term) => [model.id, model.alias].join(' ').toLocaleLowerCase().includes(term)),
+  return orderedModels.value.filter((model) =>
+    terms.every((term) =>
+      [model.id, ...modelAliases(model)].join(' ').toLocaleLowerCase().includes(term),
+    ),
   )
 })
 const rows = computed(() =>
-  filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
+  filtered.value
+    .slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
+    .map((model) => ({ model, clients: displayModelClients(model) })),
 )
 
 watch([search, page, pageSize], async () => {
@@ -118,6 +151,8 @@ watch(
   () => {
     loaded.value = false
     choosing.value = false
+    sortAnchors.clear()
+    syncSortAnchors(models.value)
   },
 )
 watch(
@@ -132,17 +167,14 @@ function fieldRef(key: number, element: unknown): void {
     fields.set(key, element as { focus(): void; $el?: HTMLElement })
   else fields.delete(key)
 }
-function nextModel(id: string, origin: GroupDraftModel['origin']): GroupDraftModel {
-  return { key: nextKey++, id, alias: '', origin }
-}
 function reserveKeys(): void {
   for (const model of models.value) nextKey = Math.max(nextKey, model.key + 1)
 }
 async function focusModel(model: GroupDraftModel): Promise<void> {
   search.value = ''
   await nextTick()
-  page.value =
-    Math.floor(models.value.findIndex((item) => item.key === model.key) / pageSize.value) + 1
+  const index = orderedModels.value.findIndex((item) => item.key === model.key)
+  if (index >= 0) page.value = Math.floor(index / pageSize.value) + 1
   await nextTick()
   const field = fields.get(model.key)
   field?.focus()
@@ -151,7 +183,7 @@ async function focusModel(model: GroupDraftModel): Promise<void> {
 async function addManual(): Promise<void> {
   if (props.disabled) return
   reserveKeys()
-  const model = nextModel('', 'manual')
+  const model = newModel('', nextKey++, 'manual')
   models.value = [...models.value, model]
   await focusModel(model)
 }
@@ -169,25 +201,53 @@ async function closeSelection(): Promise<void> {
 function addCandidates(candidates: ModelCandidate[]): void {
   if (props.disabled) return
   reserveKeys()
-  const existing = new Set(models.value.map((model) => model.id.trim()))
   models.value = [
     ...models.value,
     ...candidates
-      .filter((candidate) => !existing.has(candidate.id))
-      .map((candidate) => nextModel(candidate.id, 'discovery')),
+      .filter((candidate) => !routes.value.has(candidate.id))
+      .map((candidate) => newModel(candidate.id, nextKey++, 'discovery')),
   ]
   void closeSelection()
 }
-function update(key: number, field: 'id' | 'alias', value: string): void {
-  models.value = models.value.map((model) =>
-    model.key === key
-      ? { ...model, [field]: value, ...(field === 'id' ? { origin: 'manual' as const } : {}) }
-      : model,
+function update(model: GroupDraftModel, changes: Partial<GroupDraftModel>): void {
+  models.value = models.value.map((item) =>
+    item.key === model.key ? { ...item, ...changes } : item,
   )
 }
+function addAlias(model: GroupDraftModel): void {
+  if (!model.pendingAlias.trim() || props.disabled) return
+  update(model, { aliases: modelAliases(model), pendingAlias: '' })
+}
+const editing = ref<{ model: GroupDraftModel; index: number; value: string }>()
+const aliasFields = ref<InstanceType<typeof AppTextField>[]>([])
+const renamedAliases = computed(() => {
+  const edit = editing.value
+  return edit ? renameModelAlias(edit.model, edit.index, edit.value) : undefined
+})
+async function editAlias(model: GroupDraftModel, index: number): Promise<void> {
+  editing.value = { model, index, value: model.aliases[index] }
+  await nextTick()
+  aliasFields.value[0]?.focus()
+  aliasFields.value[0]?.select()
+}
+function confirmAlias(): void {
+  const edit = editing.value
+  if (!edit || props.disabled || !renamedAliases.value) return
+  if (models.value.includes(edit.model)) update(edit.model, { aliases: renamedAliases.value })
+  editing.value = undefined
+}
+function leaveAlias(event: FocusEvent): void {
+  if ((event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) return
+  confirmAlias()
+  editing.value = undefined
+}
+function removeAlias(model: GroupDraftModel, aliasIndex: number): void {
+  update(model, { aliases: removeModelAlias(model, aliasIndex) })
+}
 defineExpose({
+  editingAlias: computed(() => Boolean(editing.value)),
   focusFirstInvalid: async () => {
-    const model = models.value.find((item) => errors.value.has(item.key))
+    const model = orderedModels.value.find((item) => errors.value.has(item.key))
     if (model) await focusModel(model)
   },
 })
@@ -261,8 +321,8 @@ useLoadingActivity(() => filtering.value || props.loading)
         {{ t(models.length ? 'modelSelection.empty' : 'groupCreate.modelsOptional') }}
       </p>
       <div v-else class="modern-create-model-rows">
-        <div v-for="model in rows" :key="model.key" class="modern-create-model-row">
-          <div class="modern-create-model-field" :data-label="t('groupCreate.modelID')">
+        <div v-for="{ model, clients } in rows" :key="model.key" class="modern-create-model-row">
+          <div class="modern-create-model-field">
             <AppTextField
               :ref="(element) => fieldRef(model.key, element)"
               :model-value="model.id"
@@ -277,15 +337,99 @@ useLoadingActivity(() => filtering.value || props.loading)
               autocomplete="off"
               spellcheck="false"
               size="sm"
-              @update:model-value="update(model.key, 'id', $event)"
+              @update:model-value="update(model, { id: $event, origin: 'manual' })"
             />
+            <div v-if="clients.length || model.pendingAlias.trim()" class="modern-original-model">
+              <AppSwitch
+                size="sm"
+                disable-hover
+                :model-value="model.includeOriginal"
+                :disabled="disabled"
+                :label="t('groupCreate.enableOriginal') + ' · ' + model.id"
+                @update:model-value="update(model, { includeOriginal: $event })"
+              />
+              {{ t('groupCreate.enableOriginal') }}
+            </div>
           </div>
-          <div class="modern-create-model-field" :data-label="t('groupCreate.alias')">
+          <div class="modern-create-model-field">
+            <div v-if="clients.length" class="modern-model-aliases">
+              <div
+                v-for="item in clients"
+                :key="item.kind === 'original' ? 'original' : `alias-${item.aliasIndex}`"
+                class="modern-model-alias-row"
+              >
+                <div
+                  v-if="editing && editing.model === model && editing.index === item.aliasIndex"
+                  class="modern-alias-editor"
+                  @focusout="leaveAlias"
+                  @keydown.esc.stop.prevent="editing = undefined"
+                >
+                  <AppTextField
+                    ref="aliasFields"
+                    v-model="editing.value"
+                    :label="t('groupCreate.editAlias')"
+                    label-hidden
+                    size="sm"
+                    autocomplete="off"
+                    spellcheck="false"
+                    :disabled="disabled"
+                    :error="
+                      editing.value.trim() && !renamedAliases
+                        ? t('groupCreate.modelConflict')
+                        : undefined
+                    "
+                    @keydown.enter.prevent="!$event.isComposing && confirmAlias()"
+                  >
+                    <template #suffix>
+                      <AppIconButton
+                        :icon="Check"
+                        :label="t('ui.save')"
+                        :tooltip="false"
+                        :disabled="disabled || !renamedAliases"
+                        size="xxs"
+                        @pointerdown.prevent
+                        @click="confirmAlias"
+                      />
+                      <AppIconButton
+                        :icon="X"
+                        :label="t('ui.cancel')"
+                        :tooltip="false"
+                        size="xxs"
+                        @pointerdown.prevent
+                        @click="editing = undefined"
+                      />
+                    </template>
+                  </AppTextField>
+                </div>
+                <AppTag
+                  v-else
+                  :text="item.name"
+                  :removable="item.kind === 'alias'"
+                  disable-remove-hover
+                  :tone="item.kind === 'original' ? 'neutral' : 'brand'"
+                  mono
+                  :disabled="disabled"
+                  @remove="removeAlias(model, item.aliasIndex!)"
+                >
+                  <template v-if="item.kind === 'alias'" #actions>
+                    <AppIconButton
+                      class="modern-alias-edit"
+                      :icon="Pencil"
+                      size="xxs"
+                      :label="t('groupCreate.editAlias') + ' · ' + item.name"
+                      :tooltip="false"
+                      :disabled="disabled"
+                      @click.stop="editAlias(model, item.aliasIndex!)"
+                    />
+                  </template>
+                </AppTag>
+              </div>
+            </div>
             <AppTextField
-              :model-value="model.alias"
+              :model-value="model.pendingAlias"
               :label="t('groupCreate.alias')"
               label-hidden
-              :placeholder="t('groupCreate.aliasOptional')"
+              :placeholder="t('groupCreate.addAlias')"
               :disabled="disabled"
               :error="
                 attempted && errors.get(model.key) === 'duplicate'
@@ -295,8 +439,19 @@ useLoadingActivity(() => filtering.value || props.loading)
               autocomplete="off"
               spellcheck="false"
               size="sm"
-              @update:model-value="update(model.key, 'alias', $event)"
-            />
+              @update:model-value="update(model, { pendingAlias: $event })"
+              @keydown.enter.prevent="!$event.isComposing && addAlias(model)"
+            >
+              <template #suffix>
+                <AppIconButton
+                  :icon="Plus"
+                  size="xs"
+                  :label="t('groupCreate.addAlias')"
+                  :disabled="disabled || !model.pendingAlias.trim()"
+                  @click="addAlias(model)"
+                />
+              </template>
+            </AppTextField>
           </div>
           <AppIconButton
             :icon="Trash2"
@@ -337,7 +492,7 @@ useLoadingActivity(() => filtering.value || props.loading)
   <ModelSelectionDialog
     v-if="choosing"
     :candidates="candidates"
-    :current-ids="models.map((model) => model.id)"
+    :current="routes"
     :loading="loading"
     :error="discoveryError"
     @close="closeSelection"
@@ -414,7 +569,7 @@ useLoadingActivity(() => filtering.value || props.loading)
 .modern-create-model-labels,
 .modern-create-model-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) var(--modern-control-sm);
+  grid-template-columns: repeat(2, minmax(0, 1fr)) var(--modern-control-sm);
   gap: var(--modern-space-2);
   align-items: start;
 }
@@ -440,7 +595,38 @@ useLoadingActivity(() => filtering.value || props.loading)
   font-size: var(--modern-font-size-secondary);
 }
 .modern-create-model-field {
-  display: contents;
+  display: grid;
+  min-width: 0;
+  gap: var(--modern-space-1);
+}
+.modern-original-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--modern-space-1);
+  font-size: var(--modern-font-size-small);
+  color: var(--modern-muted);
+}
+.modern-model-aliases {
+  display: grid;
+  min-width: 0;
+  gap: var(--modern-space-1);
+}
+.modern-model-alias-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--modern-control-sm);
+}
+.modern-alias-editor {
+  width: 100%;
+  min-width: 0;
+}
+.modern-model-alias-row .modern-alias-edit,
+.modern-model-alias-row .modern-alias-edit:hover:not(:active) {
+  margin-inline-start: var(--modern-space-1);
+  color: inherit;
+  background: transparent;
 }
 .modern-create-models--list .modern-create-model-labels {
   border-bottom: var(--modern-line-width) solid var(--modern-border);
@@ -455,30 +641,13 @@ useLoadingActivity(() => filtering.value || props.loading)
   row-gap: var(--modern-space-1-5);
 }
 @media (max-width: 760px) {
-  .modern-create-model-labels {
-    display: none;
-  }
+  .modern-create-model-labels,
   .modern-create-model-row {
-    grid-template-columns: minmax(0, 1fr) var(--modern-touch-target);
+    grid-template-columns: repeat(2, minmax(0, 1fr)) var(--modern-touch-target);
+    column-gap: var(--modern-space-1);
   }
-  .modern-create-model-field {
-    display: grid;
-    min-width: 0;
-    gap: var(--modern-space-1);
-    grid-column: 1;
-  }
-  .modern-create-model-field::before {
-    content: attr(data-label);
-    color: var(--modern-muted);
-    font-size: var(--modern-font-size-small);
-  }
-  .modern-create-model-row > :nth-child(3) {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: end;
-  }
-  .modern-create-model-field:nth-child(2) {
-    grid-column: 1 / -1;
+  .modern-model-alias-row {
+    min-height: var(--modern-touch-target);
   }
 }
 </style>
