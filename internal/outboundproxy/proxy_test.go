@@ -67,6 +67,13 @@ func TestNormalizeSupportsProductProxySchemes(t *testing.T) {
 	}
 }
 
+func TestNormalizeSOCKS5H(t *testing.T) {
+	got, err := Normalize(Config{Mode: ModeCustom, URL: "SOCKS5H://user:password@proxy.example:1080/"})
+	if err != nil || got.URL != "socks5://user:password@proxy.example:1080" {
+		t.Fatalf("unexpected SOCKS5H normalization: %v", err)
+	}
+}
+
 func TestNormalizeRejectsInvalidPoliciesWithoutLeakingEndpoint(t *testing.T) {
 	t.Parallel()
 
@@ -81,6 +88,7 @@ func TestNormalizeRejectsInvalidPoliciesWithoutLeakingEndpoint(t *testing.T) {
 		{Mode: ModeCustom, URL: "http://proxy.example.com:0"},
 		{Mode: ModeCustom, URL: "http://proxy.example.com:65536"},
 		{Mode: ModeCustom, URL: "socks5://proxy.example.com"},
+		{Mode: ModeCustom, URL: "socks5h://proxy.example.com"},
 		{Mode: ModeCustom, URL: "http://secret:password@proxy.example.com/path"},
 		{Mode: ModeCustom, URL: "http://secret:password@proxy.example.com?token=secret"},
 		{Mode: ModeCustom, URL: "http://:password@proxy.example.com"},

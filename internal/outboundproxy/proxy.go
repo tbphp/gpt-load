@@ -102,6 +102,9 @@ func normalizeCustom(endpoint string) (Config, error) {
 	}
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
 	switch parsed.Scheme {
+	case "socks5h":
+		// Existing SOCKS5 dialers already forward hostnames to the proxy.
+		parsed.Scheme = "socks5"
 	case "http", "https", "socks5":
 	default:
 		return Config{}, ErrInvalidConfig
