@@ -2,6 +2,7 @@
 import { ArrowDown, ArrowUp, ChevronDown, Copy, Plus, Trash2, X } from '@lucide/vue'
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { countMatchingModels, isModelPattern } from '@shared/model-match'
 
 import type {
   AccessProtocol,
@@ -258,8 +259,7 @@ function valueError(row: ParamRow): string {
 
 function ruleErrors(row: RuleRow): RuleErrors {
   const errors: RuleErrors = { params: new Map() }
-  const model = row.model.trim()
-  if (model.includes('*') && !/^[^*]+\*$/u.test(model)) {
+  if (!isModelPattern(row.model)) {
     errors.model = t('group.settings.parameterOverrides.errors.modelPattern')
   }
 
@@ -528,12 +528,7 @@ function modelLabel(row: RuleRow): string {
 }
 
 function matchCount(model: string): number | undefined {
-  const value = model.trim()
-  if (!value || (value.includes('*') && !/^[^*]+\*$/u.test(value))) return undefined
-  const prefix = value.endsWith('*') ? value.slice(0, -1) : undefined
-  return modelSuggestions.value.filter((candidate) =>
-    prefix === undefined ? candidate === value : candidate.startsWith(prefix),
-  ).length
+  if (model.trim()) return countMatchingModels(modelSuggestions.value, model)
 }
 
 const modelMatchCounts = computed(

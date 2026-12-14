@@ -100,6 +100,51 @@ func TestRulesMatchClientProtocolAndClientModel(t *testing.T) {
 	}
 }
 
+func TestRulesMatchModelPatterns(t *testing.T) {
+	for _, test := range []struct {
+		pattern string
+		model   string
+		want    bool
+	}{
+		{"sol", "sol", true},
+		{"sol", "gpt-6.2-sol", false},
+		{"gpt-*", "gpt-6.2-sol", true},
+		{"gpt-*", "other-gpt-6.2-sol", false},
+		{"*sol", "gpt-6.2-sol", true},
+		{"*sol", "gpt-6.2-sol-mini", false},
+		{"*sol*", "gpt-6.2-sol-mini", true},
+		{"*sol*", "sol", true},
+		{"*sol*", "gpt-6.2-SOL", false},
+		{"*sol*", "gpt-6.2", false},
+	} {
+		t.Run(test.pattern+"/"+test.model, func(t *testing.T) {
+			rules := compileRulesForTest(t, []any{map[string]any{
+				"match": map[string]any{"model": test.pattern},
+				"set":   map[string]any{"temperature": 1},
+			}}).Clone()
+			_, applied, err := rules.Apply(protocol.OpenAIResponses, execution.OperationResponsesCreate, test.model, []byte(`{}`))
+			if err != nil || applied != test.want {
+				t.Fatalf("Apply() applied = %t, err = %v, want %t", applied, err, test.want)
+			}
+		})
+	}
+}
+
+func BenchmarkModelMatch(b *testing.B) {
+	for _, pattern := range []string{"gpt-6.2-sol", "gpt-*", "*sol", "*sol*"} {
+		b.Run(pattern, func(b *testing.B) {
+			rules := compileRulesForTest(b, []any{map[string]any{
+				"match": map[string]any{"model": pattern},
+				"set":   map[string]any{"temperature": 1},
+			}})
+			b.ReportAllocs()
+			for b.Loop() {
+				rules.entries[0].matches(protocol.OpenAIResponses, "gpt-6.2-sol")
+			}
+		})
+	}
+}
+
 func TestCompileRejectsInvalidRules(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -115,6 +160,8 @@ func TestCompileRejectsInvalidRules(t *testing.T) {
 		{name: "padded model", value: []any{map[string]any{"match": map[string]any{"model": " gpt-5"}, "set": map[string]any{"temperature": 1}}}},
 		{name: "invalid protocol", value: []any{map[string]any{"match": map[string]any{"protocol": "openai"}, "set": map[string]any{"temperature": 1}}}},
 		{name: "wildcard only", value: []any{map[string]any{"match": map[string]any{"model": "*"}, "set": map[string]any{"temperature": 1}}}},
+		{name: "empty contains", value: []any{map[string]any{"match": map[string]any{"model": "**"}, "set": map[string]any{"temperature": 1}}}},
+		{name: "repeated wildcard", value: []any{map[string]any{"match": map[string]any{"model": "**sol"}, "set": map[string]any{"temperature": 1}}}},
 		{name: "middle wildcard", value: []any{map[string]any{"match": map[string]any{"model": "gpt-*mini"}, "set": map[string]any{"temperature": 1}}}},
 		{name: "forbidden set", value: []any{map[string]any{"set": map[string]any{"MODEL": "other"}}}},
 		{name: "empty root set field", value: []any{map[string]any{"set": map[string]any{"": 1}}}},
@@ -339,7 +386,7 @@ func TestRulesCloneOwnsMutableValues(t *testing.T) {
 	}
 }
 
-func compileRulesForTest(t *testing.T, value any) Rules {
+func compileRulesForTest(t testing.TB, value any) Rules {
 	t.Helper()
 	rules, err := Compile(value)
 	if err != nil {

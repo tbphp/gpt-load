@@ -7,7 +7,7 @@ export const zhCN = {
   model: '模型匹配',
   allProtocols: '全部协议',
   allModels: '全部模型',
-  modelHelp: '使用客户端模型名；支持 gpt-* 这样的前缀匹配。',
+  modelHelp: '按客户端模型名匹配，支持精确匹配、前缀 gpt-*、后缀 *sol 和包含 *sol*。',
   matches: '匹配当前 {count} 个模型',
   noMatches: '未匹配当前模型，仍可保存此规则。',
   editMode: '编辑方式',
@@ -39,7 +39,7 @@ export const zhCN = {
   operations: { set: '设置', remove: '删除' },
   types: { text: '文本', number: '数字', boolean: '布尔', null: '空值', json: '对象 / 数组' },
   errors: {
-    modelPattern: '仅支持精确匹配，或在名称末尾添加一个 *。',
+    modelPattern: '请输入模型名，开头和结尾各可加一个 *。',
     pathRequired: '请填写参数路径。',
     pathInvalid: '路径不能有空层级；删除操作不支持数组下标或 -。',
     protectedField: '不能覆盖 model、stream 或 store。',
@@ -66,7 +66,8 @@ export const enUS: typeof zhCN = {
   model: 'Model match',
   allProtocols: 'All protocols',
   allModels: 'All models',
-  modelHelp: 'Match the client model name. Prefix patterns such as gpt-* are supported.',
+  modelHelp:
+    'Match the client model name exactly, by prefix (gpt-*), by suffix (*sol), or by substring (*sol*).',
   matches: 'Matches {count} current models',
   noMatches: 'No current models match. This rule can still be saved.',
   editMode: 'Editing mode',
@@ -106,7 +107,7 @@ export const enUS: typeof zhCN = {
     json: 'Object / array',
   },
   errors: {
-    modelPattern: 'Use an exact name or a single trailing * for prefix matching.',
+    modelPattern: 'Enter a model name with at most one * at each end.',
     pathRequired: 'Enter a parameter path.',
     pathInvalid: 'Paths cannot have empty segments. Removal does not support array indices or -.',
     protectedField: 'model, stream and store cannot be overridden.',
@@ -133,7 +134,8 @@ export const jaJP: typeof zhCN = {
   model: 'モデル条件',
   allProtocols: 'すべてのプロトコル',
   allModels: 'すべてのモデル',
-  modelHelp: 'クライアントのモデル名を指定します。gpt-* のような前方一致も使えます。',
+  modelHelp:
+    'クライアントのモデル名を完全一致、前方一致（gpt-*）、後方一致（*sol）、部分一致（*sol*）で指定できます。',
   matches: '現在の {count} 件のモデルに一致',
   noMatches: '現在のモデルには一致しませんが、このルールは保存できます。',
   editMode: '編集方式',
@@ -174,7 +176,7 @@ export const jaJP: typeof zhCN = {
     json: 'オブジェクト / 配列',
   },
   errors: {
-    modelPattern: '完全な名前か、末尾に * を 1 つ付けた前方一致を指定してください。',
+    modelPattern: 'モデル名の先頭と末尾にそれぞれ 1 つずつ * を付けられます。',
     pathRequired: 'パラメータパスを入力してください。',
     pathInvalid: 'パスに空の階層は指定できません。削除には配列の添字や - を使用できません。',
     protectedField: 'model、stream、store は上書きできません。',

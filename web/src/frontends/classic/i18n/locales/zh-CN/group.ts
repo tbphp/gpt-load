@@ -256,7 +256,7 @@ export default {
         pathHint: '用 / 分层；键名里的 / 写作 ~1、~ 写作 ~0',
         mergeHint: '对象递归合并，数组和标量整体替换；变量不展开',
         errors: {
-          modelPattern: '模型只支持精确值或末尾一个 * 的前缀匹配。',
+          modelPattern: '请输入模型名，开头和结尾各可加一个 *。',
           pathRequired: '请输入参数路径。',
           pathInvalid: '路径用 / 分层，各层不能为空且不支持数组下标；~ 只能写作 ~0 或 ~1。',
           pathDuplicate: '路径不能重复。',
