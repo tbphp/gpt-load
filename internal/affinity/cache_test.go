@@ -153,3 +153,36 @@ func TestCacheConfigureClearsEntriesAndRejectsOlderRevision(t *testing.T) {
 		t.Fatal("configured TTL was not enforced")
 	}
 }
+
+func TestCacheRejectsLateHitAfterFallbackDisappears(t *testing.T) {
+	for _, reason := range []string{"expiry", "eviction"} {
+		t.Run(reason, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			cache := newCache(1, time.Minute, func() time.Time { return now })
+			key := Key("conversation")
+			first := Target{GroupID: 1, CredentialID: 11, IdentityGeneration: 101}
+			second := Target{GroupID: 1, CredentialID: 12, IdentityGeneration: 102}
+			if !cache.RecordSuccess(key, cache.Lookup(key), first) {
+				t.Fatal("initial mapping failed")
+			}
+			late := cache.Lookup(key)
+			if !cache.RecordSuccess(key, cache.Lookup(key), second) {
+				t.Fatal("fallback failed")
+			}
+			if reason == "expiry" {
+				now = now.Add(time.Minute)
+			} else if !cache.RecordSuccess("other", cache.Lookup("other"), second) {
+				t.Fatal("eviction failed")
+			}
+			if cache.RecordSuccess(key, late, first) || cache.Lookup(key).Found() {
+				t.Fatal("late response recreated a discarded mapping")
+			}
+			if reason == "eviction" && !cache.Lookup("other").Found() {
+				t.Fatal("late response displaced the surviving mapping")
+			}
+			if !cache.RecordSuccess(key, cache.Lookup(key), second) {
+				t.Fatal("fresh miss could not learn a mapping")
+			}
+		})
+	}
+}

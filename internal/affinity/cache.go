@@ -125,24 +125,19 @@ func (cache *Cache) RecordSuccess(key Key, observed Observation, target Target) 
 	}
 	now := cache.now()
 	element := cache.currentElementLocked(key, now)
-	if observed.found {
-		if element != nil {
-			current := element.Value.(*cacheEntry)
-			if current.version != observed.version || current.target != observed.Target {
-				return false
-			}
-		} else {
-			return cache.insertLocked(key, target, now)
-		}
-	} else if element != nil {
-		return false
-	}
-
 	if element == nil {
+		// A hit is valid only while its observed version still exists. Expiry
+		// or eviction may have removed a newer fallback in the meantime.
+		if observed.found {
+			return false
+		}
 		return cache.insertLocked(key, target, now)
 	}
-	cache.nextVersion++
 	entry := element.Value.(*cacheEntry)
+	if !observed.found || entry.version != observed.version || entry.target != observed.Target {
+		return false
+	}
+	cache.nextVersion++
 	entry.target = target
 	entry.version = cache.nextVersion
 	entry.expiresAt = now.Add(cache.ttl)
