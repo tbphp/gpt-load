@@ -1,8 +1,11 @@
 package bifrost
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 
 	"github.com/maximhq/bifrost/core/schemas"
@@ -32,6 +35,26 @@ func captureAnthropicWireUsage(ctx *schemas.BifrostContext, prepared preparedAtt
 	return &anthropicWireUsage{extractor: dialect.NewAnthropic().NewUsageStreamSnapshotExtractor()}
 }
 
+// decodeAnthropicStreamEvents 按顺序拆出原始响应里的全部事件。Bifrost 会把没有单独产出
+// chunk 的事件暂存到后续 chunk，流的最后一个 chunk 会用空行把暂存事件和自身事件拼在一起。
+func decodeAnthropicStreamEvents(raw any) ([]json.RawMessage, bool) {
+	body, ok := rawRequestJSON(raw)
+	if !ok {
+		return nil, false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	var events []json.RawMessage
+	for {
+		var event json.RawMessage
+		if err := decoder.Decode(&event); errors.Is(err, io.EOF) {
+			return events, len(events) > 0
+		} else if err != nil {
+			return nil, false
+		}
+		events = append(events, event)
+	}
+}
+
 func (capture *anthropicWireUsage) observe(raw *any) {
 	if capture == nil || raw == nil || *raw == nil {
 		return
@@ -39,11 +62,17 @@ func (capture *anthropicWireUsage) observe(raw *any) {
 	value := *raw
 	*raw = nil // 原始回答不得进入后续客户端序列化或普通日志。
 	capture.seen = true
-	body, ok := rawRequestJSON(value)
+	events, ok := decodeAnthropicStreamEvents(value)
 	if !ok {
 		capture.invalid = true
 		return
 	}
+	for _, event := range events {
+		capture.observeEvent(event)
+	}
+}
+
+func (capture *anthropicWireUsage) observeEvent(body []byte) {
 	if err := capture.extractor.Observe(body); err != nil {
 		capture.invalid = true
 	}
