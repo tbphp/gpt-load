@@ -130,6 +130,56 @@ func TestResponsesContinuationUsesCurrentCandidateIntersection(t *testing.T) {
 	assertAffinityHits(t, sink.snapshot(), []bool{false, false})
 }
 
+func TestResponsesCompactAndInputTokensEnforceContinuationOwnership(t *testing.T) {
+	for _, test := range []struct{ path, body string }{
+		{path: "/v1/responses/compact", body: `{"id":"compaction","object":"response.compaction","output":[]}`},
+		{path: "/v1/responses/input_tokens", body: `{"object":"response.input_tokens","input_tokens":1}`},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			result := UpstreamResult{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       []byte(test.body),
+			}
+			forwarder := &scriptedForwarder{results: []UpstreamResult{storedResponse("first"), result, result}}
+			handler, engine, _ := newContinuationFixture(t, forwarder)
+			serveContinuation(t, engine, "gl-client", `{"model":"gpt-4o","input":"initial"}`, http.StatusOK)
+			other := handler.manager.Current().AccessKeysByHash[handler.encryption.Hash("gl-client")]
+			other.ID = 2
+			handler.manager.Current().AccessKeysByHash[handler.encryption.Hash("gl-other")] = other
+			handler.manager.Current().AccessKeysByID[other.ID] = other
+			for _, request := range []struct{ key, field, code string }{
+				{key: "gl-other", field: `"previous_response_id":"first"`, code: "response_binding_not_found"},
+				{key: "gl-client", field: `"previous_response_id":"unknown"`, code: "response_binding_not_found"},
+				{key: "gl-other", field: `"PREVIOUS_RESPONSE_ID":"first"`, code: "invalid_protocol_request"},
+			} {
+				response := serveResponsesPath(t, engine, test.path, request.key, `{"model":"gpt-4o",`+request.field+`}`, http.StatusBadRequest)
+				var failure struct {
+					Code string `json:"code"`
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil || failure.Code != request.code {
+					t.Fatalf("%s %s: body = %s, want code %s", request.key, request.field, response.Body.String(), request.code)
+				}
+			}
+			if len(forwarder.inputs) != 1 {
+				t.Fatalf("upstream attempts = %d, want rejected requests to stay local", len(forwarder.inputs))
+			}
+			// 两个凭据轮询时，归属方的请求也必须固定在原响应所在的凭据上。
+			for range 2 {
+				serveResponsesPath(t, engine, test.path, "gl-client", `{"model":"gpt-4o","previous_response_id":"first"}`, http.StatusOK)
+			}
+			assertAffinityAttemptKeys(t, forwarder.inputs, []string{"sk-one", "sk-one", "sk-one"})
+			if err := handler.registry.(*state.CredentialRegistry).SetCredentialStatus(1, state.CredentialStatusDisabled); err != nil {
+				t.Fatal(err)
+			}
+			serveResponsesPath(t, engine, test.path, "gl-client", `{"model":"gpt-4o","previous_response_id":"first"}`, http.StatusServiceUnavailable)
+			if len(forwarder.inputs) != 3 {
+				t.Fatalf("upstream attempts = %d, want no fallback from the disabled bound credential", len(forwarder.inputs))
+			}
+		})
+	}
+}
+
 func TestResponsesContinuationRegistersSSEBeforeDelivery(t *testing.T) {
 	var engine *gin.Engine
 	writer := httptest.NewRecorder()
@@ -381,7 +431,12 @@ func setContinuationChannel(t *testing.T, handler *Handler, channelID channel.ID
 
 func serveContinuation(t *testing.T, engine http.Handler, key, body string, status int) *httptest.ResponseRecorder {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewBufferString(body))
+	return serveResponsesPath(t, engine, "/v1/responses", key, body, status)
+}
+
+func serveResponsesPath(t *testing.T, engine http.Handler, path, key, body string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 	request.Header.Set("Authorization", "Bearer "+key)
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
