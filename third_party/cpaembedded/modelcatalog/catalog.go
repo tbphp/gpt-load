@@ -7,8 +7,8 @@ import (
 	"slices"
 )
 
-const SourceCommit = "b30df53b3983d148b88c6cd3e35437ba1f5ea1ee"
-const SHA256 = "5b43175424a94e30a9335a73b15e3c2009c2433a3c117024f92f6e121ce64138"
+const SourceCommit = "15e901d91a91cec797437f822a8383f7b53ab85d"
+const SHA256 = "61306179b97b8ae5d597d991731f92c82d992b4d050d51e85df8cb1b7ac8c0e8"
 
 //go:embed codex.json
 var snapshot []byte

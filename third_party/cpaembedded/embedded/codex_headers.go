@@ -22,6 +22,8 @@ func init() {
 		if model == nil {
 			continue
 		}
+		// CPA 不再从模型 JSON 读取变档能力；沿用快照标志，与下发给客户端的目录保持一致。
+		model.SupportConfigurationUpdate = modelcatalog.SupportsReasoningUpdates(model.ID)
 		// 只覆盖可直接发送的等级，保留 CPA 快照里的工作模式。
 		if levels := modelcatalog.ReasoningLevels(model.ID); len(levels) > 0 && model.Thinking != nil {
 			model.Thinking.Levels = levels
