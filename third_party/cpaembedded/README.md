@@ -41,8 +41,8 @@ the existing HTTP executor remains separate.
 ## Codex request identity
 
 Codex HTTP inference (including streaming and images) and WebSocket handshakes
-use a pinned `codex-tui/0.177.3` User-Agent with CPA's existing platform signature.
-`Version` is fixed to `CodexClientVersion`, currently `0.177.3`. Downstream and GPT-Load group
+use a pinned `codex-tui/0.179.0` User-Agent with CPA's existing platform signature.
+`Version` is fixed to `CodexClientVersion`, currently `0.179.0`. Downstream and GPT-Load group
 header rules cannot override, clear, or remove these two identity headers.
 This restriction applies only to Codex; other providers retain their header rules.
 HTTP continues to honor explicit `Originator` rules, including empty values and
@@ -50,9 +50,9 @@ removal. WebSocket retains the fixed `codex-tui` originator.
 
 Model and account observation requests use the same version for their User-Agent,
 Version header, and models `client_version` query parameter. The embedded model
-JSON is copied from the [OpenAI Codex `rust-v0.177.3` model catalog](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/models-manager/models.json).
+JSON is copied from the [OpenAI Codex `rust-v0.179.0` model catalog](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/models-manager/models.json).
 The snapshot test verifies its SHA-256.
-CPA `v8.1.23`, the Codex identity, and this model snapshot form one tested version set.
+CPA `v8.1.31`, the Codex identity, and this model snapshot form one tested version set.
 The bridge pins execution identity because CPA's built-in UA still uses an older version.
 HTTP, image, WebSocket, and observation tests check these outgoing values.
 
@@ -120,7 +120,7 @@ capability to GPT-Load callers. The existing `NewExecutor` remains HTTP-only.
   use updated timeout settings. `Done` closes when the Session is invalidated.
   Request and forwarded-event limits default to 10 MiB each. All three are configurable when creating the Session.
   The facade buffers no conversation history or output queue. Event checks occur
-  **after SDK reading**: CPA v8.1.23 has no exposed raw-frame size limit and has
+  **after SDK reading**: CPA v8.1.31 has no exposed raw-frame size limit and has
   its own internal buffers. These checks do not bound all SDK memory. CPA also
   retains its upstream read-idle timeout; idle connection loss invalidates the
   Session and is not transparently recovered.
@@ -151,7 +151,7 @@ sent only in the first. `CPA_LIVE_CODEX_WS_PROXY_URL` defaults to `direct`;
 ## Grok request identity
 
 `GrokClientVersion` is the single identity pin for execution, model discovery, and
-billing, currently `1.0.106` with CPA `v8.1.23`. Each path retains its own User-Agent
+billing, currently `1.0.112` with CPA `v8.1.31`. Each path retains its own User-Agent
 format. CPA's version constant is not exported, and its default CLI identity only
 applies to the official chat-proxy endpoint; the bridge therefore keeps its
 explicit headers for custom upstreams too. Upgrading CPA does not replace this pin.
@@ -164,10 +164,10 @@ validation; Grok has no CLI-version-bound model template snapshot to update.
 ## Pinned upstream
 
 - Module: `github.com/router-for-me/CLIProxyAPI/v8`
-- Version: `v8.1.23`
+- Version: `v8.1.31`
 
 The bridge keeps Codex's fixed Version, execution and observation identity, and
-model snapshot aligned at `0.177.3`. CPA includes Antigravity reasoning tokens in
+model snapshot aligned at `0.179.0`. CPA includes Antigravity reasoning tokens in
 OpenAI Chat and OpenAI Responses output totals and reports Anthropic input tokens
 without cached input; the bridge passes converted usage through unchanged.
 Antigravity Responses web search is not enabled by this dependency update.
@@ -259,7 +259,7 @@ CPA_LIVE_GROK_MODEL=optional-grok-model-id \
 ## Shared Codex capabilities
 
 `modelcatalog/codex.json` contains the union of Codex records from
-[`router-for-me/models` at `b30df53b`](https://github.com/router-for-me/models/blob/b30df53b3983d148b88c6cd3e35437ba1f5ea1ee/models.json).
+[`router-for-me/models` at `15e901d9`](https://github.com/router-for-me/models/blob/15e901d91a91cec797437f822a8383f7b53ab85d/models.json).
 Records are selected in pro, plus, team, free order, keeping the first record
 for each ID, as execution previously used the pro catalog. This describes
 capabilities, not account model availability. Actual model discovery still
@@ -272,7 +272,7 @@ including `ultra` for Chat compatibility. It excludes `persistent` from those le
 and preserves the CPA snapshot's `thinking.modes`. Models absent from the official
 template keep their CPA level metadata.
 Unknown models and virtual fallback models do not advertise effort updates.
-Verify both model snapshots when updating the Codex `0.177.3` and CPA `v8.1.23` version set.
+Verify both model snapshots when updating the Codex `0.179.0` and CPA `v8.1.31` version set.
 
 The client catalog offers Persistent on GPT-6.3 Astra to Codex 0.177.0 and later.
 Neither Ultra nor Persistent can be the default reasoning level. Codex sends

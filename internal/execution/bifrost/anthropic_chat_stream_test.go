@@ -48,6 +48,23 @@ func TestAnthropicChatStreamPreservesContentAndRequest(t *testing.T) {
 			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`,
 			`{"type":"content_block_stop","index":0}`,
 		}, "\n"), stop: "max_tokens", finish: "length", text: "hello"},
+		// 服务端工具参数分段较多时，Bifrost 会把暂存的事件拼到最后一个 chunk 的原始响应里。
+		{name: "web search with split query", body: `"max_tokens":100`, blocks: strings.Join([]string{
+			`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\": \"weather"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" in"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" Paris"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" today"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" please"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"}"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com","title":"Example","encrypted_content":"enc"}]}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"sunny"}}`,
+			`{"type":"content_block_stop","index":2}`,
+		}, "\n"), stop: "end_turn", finish: "stop", text: "sunny"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := []byte(`{"model":"client-model","messages":[{"role":"system","content":"system text"},{"role":"user","content":"hello"}],` + test.body + `}`)
@@ -96,7 +113,8 @@ func TestAnthropicChatStreamPreservesContentAndRequest(t *testing.T) {
 			if result.Error != nil {
 				t.Fatalf("stream: %+v", result.Error)
 			}
-			if result.Usage == nil || result.Usage.Normalized.Tokens != (usage.Tokens{UncachedInput: 100, CacheRead: 900, Output: 10}) {
+			if result.Usage == nil || result.Usage.Normalized.Tokens != (usage.Tokens{UncachedInput: 100, CacheRead: 900, Output: 10}) ||
+				result.Usage.Normalized.Diagnostics.Has(usage.DiagnosticInvalidPayload) {
 				t.Fatalf("usage: %+v", result.Usage)
 			}
 			var gotBody, wantBody any

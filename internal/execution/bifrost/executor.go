@@ -848,11 +848,12 @@ func (r *Runtime) prepare(spec execution.AttemptSpec, stream bool) (preparedAtte
 			failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid compatible channel target")
 			return preparedAttempt{}, &failure
 		}
+		// OpenRouter 只在 Unfiltered 时补充 /v1/models 不含的向量与决策模型目录。
 		return preparedAttempt{
 			provider:          provider,
 			mode:              mode,
 			upstreamProtocol:  upstreamProtocol,
-			listModelsRequest: &schemas.BifrostListModelsRequest{Provider: provider},
+			listModelsRequest: &schemas.BifrostListModelsRequest{Provider: provider, Unfiltered: provider == schemas.OpenRouter},
 			typedURL:          typedURL,
 			clientProtocol:    spec.ClientProtocol,
 			directKey:         directKey,

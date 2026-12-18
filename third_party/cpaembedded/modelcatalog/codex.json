@@ -84,7 +84,7 @@
     "type": "openai",
     "display_name": "GPT 6.2 Sol",
     "version": "gpt-6.2",
-    "description": "GPT-6.2 Astra is our go-to model for everyday work, from coding to powering agents at scale.",
+    "description": "GPT-6.2 Sol is our go-to model for everyday work, from coding to powering agents at scale.",
     "context_length": 500000,
     "max_completion_tokens": 128000,
     "supported_parameters": [

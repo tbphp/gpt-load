@@ -21,11 +21,26 @@ func (e *anthropicChatStreamEncoder) encode(ctx *schemas.BifrostContext, respons
 	if raw == nil {
 		return nil, nil
 	}
-	body, ok := rawRequestJSON(raw)
-	var event anthropic.AnthropicStreamEvent
-	if !ok || json.Unmarshal(body, &event) != nil {
+	bodies, ok := decodeAnthropicStreamEvents(raw)
+	if !ok {
 		return nil, fmt.Errorf("decode Anthropic stream event")
 	}
+	var frames [][]byte
+	for _, body := range bodies {
+		var event anthropic.AnthropicStreamEvent
+		if json.Unmarshal(body, &event) != nil {
+			return nil, fmt.Errorf("decode Anthropic stream event")
+		}
+		eventFrames, err := e.encodeEvent(ctx, response, &event)
+		if err != nil {
+			return nil, err
+		}
+		frames = append(frames, eventFrames...)
+	}
+	return frames, nil
+}
+
+func (e *anthropicChatStreamEncoder) encodeEvent(ctx *schemas.BifrostContext, response *schemas.BifrostResponsesStreamResponse, event *anthropic.AnthropicStreamEvent) ([][]byte, error) {
 	if event.Message != nil {
 		e.id, e.model = event.Message.ID, event.Message.Model
 	}
