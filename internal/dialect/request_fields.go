@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-func inspectJSONRequestFields(body []byte, requireModel, responsesCreate bool) (RequestMetadata, error) {
+func inspectJSONRequestFields(body []byte, requireModel, parsePreviousResponseID bool) (RequestMetadata, error) {
 	if !utf8.Valid(body) {
 		return RequestMetadata{}, fmt.Errorf("request body must be valid UTF-8")
 	}
@@ -71,9 +71,12 @@ func inspectJSONRequestFields(body []byte, requireModel, responsesCreate bool) (
 			if !valid {
 				return RequestMetadata{}, fmt.Errorf("stream must be a boolean")
 			}
-		case responsesCreate && field == "previous_response_id":
-			if previousResponseSeen {
-				return RequestMetadata{}, fmt.Errorf("previous_response_id must be unique")
+		case parsePreviousResponseID && strings.EqualFold(field, "previous_response_id"):
+			// 上游可能不区分字段名大小写，变体若被放行就会绕过归属校验。
+			if field != "previous_response_id" || previousResponseSeen {
+				return RequestMetadata{}, fmt.Errorf(
+					"previous_response_id field must be unique lowercase previous_response_id",
+				)
 			}
 			previousResponseSeen = true
 			if err := decoder.Decode(&result.PreviousResponseID); err != nil {
