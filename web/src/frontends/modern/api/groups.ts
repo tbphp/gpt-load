@@ -172,11 +172,6 @@ export async function getGroupWorkspace(
   }
 }
 
-export async function getGroupModelNames(client: ApiClient, id: number, signal: AbortSignal) {
-  const data = record(await client.request<unknown>(`/api/groups/${id}/models`, { signal }))
-  return [...new Set(list(data.items).map((value) => text(record(value).client_model)))]
-}
-
 export function readGroupBasics(value: unknown): GroupBasics {
   const data = record(value)
   const weight = data.weight_manual === null ? null : integer(data.weight_manual)

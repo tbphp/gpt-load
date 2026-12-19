@@ -9,6 +9,7 @@ withDefaults(
     text: string
     as?: string | Component
     removable?: boolean
+    disableRemoveHover?: boolean
     removeLabel?: string
     disabled?: boolean
     mono?: boolean
@@ -33,9 +34,12 @@ const { t } = useI18n()
     ]"
   >
     <AppOverflowText class="modern-tag-text" :text="text" />
+    <slot name="actions" />
     <AppIconButton
       v-if="removable"
       class="modern-tag-remove"
+      :class="{ 'is-static': disableRemoveHover }"
+      :tooltip="!disableRemoveHover"
       :icon="X"
       :label="removeLabel ?? t('ui.select.remove', { label: text })"
       size="xxs"
@@ -79,6 +83,10 @@ const { t } = useI18n()
   color: var(--modern-accent);
 }
 .modern-tag .modern-tag-remove {
+  color: inherit;
+}
+.modern-tag .modern-tag-remove.is-static:hover:not(:active) {
+  background: transparent;
   color: inherit;
 }
 .modern-tag--xs .modern-tag-remove {

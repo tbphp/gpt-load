@@ -6,7 +6,9 @@ import { computed, useId } from 'vue'
 import { useURLState } from '@modern/app/url-state'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
-import { getGroupModelNames, type GroupRow, type GroupUsage } from '@modern/api/groups'
+import { displayModelClients, groupModels, sortModelsForDisplay } from './group-create-rules'
+import { getGroupModels, groupModelsKey } from '@modern/api/group-detail'
+import type { GroupRow, GroupUsage } from '@modern/api/groups'
 import {
   AppBadge,
   AppButton,
@@ -86,19 +88,26 @@ const allModels = computed({
 })
 const models = useQuery(
   computed(() => ({
-    queryKey: ['modern', 'group-model-names', props.group.id],
+    queryKey: groupModelsKey(props.group.id),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      getGroupModelNames(client, props.group.id, signal),
+      getGroupModels(client, props.group.id, signal),
+    select: groupModels,
     enabled: props.expanded,
   })),
 )
 const matchedModels = computed(() =>
-  (models.data.value ?? []).filter((model) =>
-    model.toLocaleLowerCase().includes(modelSearch.value.trim().toLocaleLowerCase()),
+  sortModelsForDisplay(models.data.value ?? []).filter((model) =>
+    [model.id, ...model.aliases]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(modelSearch.value.trim().toLocaleLowerCase()),
   ),
 )
-const visibleModels = computed(() =>
-  allModels.value || modelSearch.value ? matchedModels.value : matchedModels.value.slice(0, 30),
+const visibleRoutes = computed(() =>
+  (allModels.value || modelSearch.value
+    ? matchedModels.value
+    : matchedModels.value.slice(0, 30)
+  ).map((model) => ({ model, clients: displayModelClients(model) })),
 )
 const state = computed(() =>
   props.enabledOverride !== undefined ? 'syncing' : props.group.availability,
@@ -385,8 +394,27 @@ const lastActive = computed(() =>
         }}<AppButton size="xs" @click="models.refetch()">{{ t('collection.retry') }}</AppButton>
       </div>
       <div v-else class="modern-group-model-directory">
-        <AppCopyValue v-for="model in visibleModels" :key="model" :value="model" />
-        <span v-if="!visibleModels.length">{{ t('ui.select.empty') }}</span>
+        <div
+          v-for="{ model, clients } in visibleRoutes"
+          :key="model.id"
+          class="modern-group-route"
+          :class="{ 'is-aliased': clients.length }"
+        >
+          <AppCopyValue v-if="!clients.length" :value="model.id" />
+          <template v-else>
+            <AppOverflowText class="modern-group-route-upstream" :text="model.id" />
+            <div class="modern-group-route-aliases">
+              <div
+                v-for="item in clients"
+                :key="item.kind === 'original' ? 'original' : `alias-${item.aliasIndex}`"
+                class="modern-group-route-alias"
+              >
+                <AppCopyValue :value="item.name" />
+              </div>
+            </div>
+          </template>
+        </div>
+        <span v-if="!visibleRoutes.length">{{ t('ui.select.empty') }}</span>
         <AppButton
           v-if="!allModels && !modelSearch && matchedModels.length > 30"
           variant="text"
@@ -568,9 +596,38 @@ const lastActive = computed(() =>
 .modern-group-details > :first-child {
   margin-right: auto;
 }
+.modern-group-route {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--modern-space-2);
+}
+.modern-group-route.is-aliased {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  align-items: center;
+  gap: var(--modern-space-1-5);
+}
+.modern-group-route-upstream {
+  min-width: 0;
+}
+.modern-group-route-aliases {
+  display: grid;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--modern-space-1);
+}
+.modern-group-route-alias {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--modern-control-xxs);
+}
 .modern-group-model-directory {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--modern-space-2) var(--modern-space-4);
   font-family: var(--modern-font-mono);
 }
@@ -635,6 +692,14 @@ const lastActive = computed(() =>
   }
   .modern-group-details > :first-child {
     margin-right: 0;
+  }
+  .modern-group-route.is-aliased {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--modern-space-1);
+  }
+  .modern-group-route-alias {
+    min-height: var(--modern-touch-target);
   }
 }
 </style>

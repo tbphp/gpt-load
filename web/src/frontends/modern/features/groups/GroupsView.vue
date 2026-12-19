@@ -426,7 +426,7 @@ async function refresh(): Promise<void> {
         moreFilters.value || credentialFiltering.value ? credentialCatalog.refetch() : undefined,
         usageIDs.value.length ? usage.refetch() : undefined,
         queryClient.invalidateQueries({
-          queryKey: ['modern', 'group-model-names'],
+          queryKey: ['modern', 'group-models'],
           refetchType: 'active',
         }),
       ])

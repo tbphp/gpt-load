@@ -47,6 +47,7 @@ import {
   credentialCount,
   groupConnectionParams,
   modelErrors,
+  modelMappings,
   validBaseURL,
   type GroupDraftModel,
 } from './group-create-rules'
@@ -296,10 +297,10 @@ function request(): GroupCreateRequest {
       : { connection_type: 'api_key' as const, credentials: credentials.value }),
     ...(name.value.trim() ? { name: name.value.trim() } : {}),
     price_multiplier: price.value.trim(),
-    models: models.value.map((model) => ({
-      id: model.id.trim(),
-      alias: model.alias.trim(),
-      alias_enabled: Boolean(model.alias.trim()),
+    models: modelMappings(models.value).map(({ id, alias }) => ({
+      id,
+      alias,
+      alias_enabled: Boolean(alias),
     })),
     confirm_same_target: false,
   }
