@@ -45,12 +45,8 @@ func prepareConvertedFidelity(spec execution.AttemptSpec, providerKind channel.P
 		dialect.CountMidConversationSystemMessages(spec.ClientProtocol, spec.Body) == 0 {
 		return spec, nil
 	}
-	lossy := false
-	switch providerKind {
-	case channel.ProviderClaude, channel.ProviderAntigravity:
-		lossy = true
-	}
-	if !lossy {
+	// Antigravity 的转换器把中途指令以 <system-reminder> 用户内容留在原位，按可接受的降级放行；Claude 订阅仍拒绝。
+	if providerKind != channel.ProviderClaude {
 		return spec, nil
 	}
 	return spec, notSentEvidence(execution.ErrorKindConversionUnsupported,
