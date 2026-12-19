@@ -168,6 +168,25 @@ type AccessKeyCostLimitResetRequest struct {
 	RuleIDs []uint `json:"rule_ids"`
 }
 
+type AccessKeyCostLimitAdjustDirection string
+
+const (
+	AccessKeyCostLimitAdjustIncrease AccessKeyCostLimitAdjustDirection = "increase"
+	AccessKeyCostLimitAdjustDecrease AccessKeyCostLimitAdjustDirection = "decrease"
+)
+
+type AccessKeyCostLimitAdjustRequest struct {
+	RuleID    uint                              `json:"rule_id"`
+	Direction AccessKeyCostLimitAdjustDirection `json:"direction"`
+	AmountUSD string                            `json:"amount_usd"`
+}
+
+type AccessKeyCostLimitAdjustResult struct {
+	Rule            AccessKeyCostLimitRule    `json:"rule"`
+	CostLimitStatus *AccessKeyCostLimitStatus `json:"cost_limit_status"`
+	Replayed        bool                      `json:"replayed"`
+}
+
 type AccessKeyMetadata struct {
 	ConcurrencyLimit  *int64                    `json:"concurrency_limit"`
 	Concurrency       ConcurrencyView           `json:"concurrency"`

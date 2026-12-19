@@ -71,7 +71,8 @@ type operationExpiredData struct {
 func operationRequiredStages(kind operationKind) ([]operationStage, error) {
 	var stages []operationStage
 	switch kind {
-	case operationKindAccessKeyCreate, operationKindAccessKeyRotate, operationKindAccessKeyUpdate:
+	case operationKindAccessKeyCreate, operationKindAccessKeyRotate, operationKindAccessKeyUpdate,
+		operationKindAccessKeyCostLimitAdjust:
 		stages = []operationStage{
 			operationStageDBCommitted,
 			operationStageSnapshotPublished,

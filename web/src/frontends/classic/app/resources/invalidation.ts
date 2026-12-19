@@ -62,6 +62,10 @@ export const mutationInvalidationPlans = {
       [controlQueryKeys.home.base(), controlQueryKeys.health()],
       [controlQueryKeys.accessKeys.collectionAll],
     ),
+    adjust: plan(
+      [controlQueryKeys.home.base(), controlQueryKeys.health()],
+      [controlQueryKeys.accessKeys.collectionAll],
+    ),
     delete: plan(
       [controlQueryKeys.accessKeys.options(), controlQueryKeys.home.base()],
       [controlQueryKeys.accessKeys.collectionAll],

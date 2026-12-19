@@ -26,6 +26,16 @@ export interface CostWindow extends CostRule {
   window_started_at_ms: number | null
   window_ends_at_ms: number | null
 }
+export interface CostRuleAdjustRequest {
+  rule_id: number
+  direction: 'increase' | 'decrease'
+  amount_usd: string
+}
+export interface CostRuleAdjustResult {
+  rule: CostRule
+  cost_limit_status: AccessKey['cost_limit_status']
+  replayed: boolean
+}
 export interface AccessKey {
   concurrency: ConcurrencyView
   id: number
@@ -112,10 +122,20 @@ function readWindow(value: unknown): CostWindow {
     window_ends_at_ms: timestamp(row.window_ends_at_ms),
   }
 }
+function readCostLimitStatus(value: unknown): AccessKey['cost_limit_status'] {
+  if (value == null) return null
+  const runtime = record(value)
+  return {
+    allowed: boolean(runtime.allowed),
+    recoverable: boolean(runtime.recoverable),
+    next_available_at_ms: timestamp(runtime.next_available_at_ms),
+    observed_at_ms: integer(runtime.observed_at_ms),
+    rules: list(runtime.rules).map(readWindow),
+  }
+}
 function readAccessKey(value: unknown): AccessKey {
   const row = record(value)
   const scope = record(row.filters)
-  const runtime = row.cost_limit_status == null ? null : record(row.cost_limit_status)
   return {
     id: integer(row.id, 1),
     name: text(row.name),
@@ -134,17 +154,19 @@ function readAccessKey(value: unknown): AccessKey {
     price_multiplier: decimal(row.price_multiplier),
     record_request_body: boolean(row.record_request_body),
     cost_limit_rules: list(row.cost_limit_rules).map(readRule),
-    cost_limit_status: runtime
-      ? {
-          allowed: boolean(runtime.allowed),
-          recoverable: boolean(runtime.recoverable),
-          next_available_at_ms: timestamp(runtime.next_available_at_ms),
-          observed_at_ms: integer(runtime.observed_at_ms),
-          rules: list(runtime.rules).map(readWindow),
-        }
-      : null,
+    cost_limit_status: readCostLimitStatus(row.cost_limit_status),
     created_at_ms: integer(row.created_at_ms),
     updated_at_ms: integer(row.updated_at_ms),
+  }
+}
+function readRuleAdjustResult(value: unknown): CostRuleAdjustResult {
+  const row = record(value)
+  const rule = readRule(row.rule)
+  if (rule.id === undefined) throw new InvalidResponseError()
+  return {
+    rule,
+    cost_limit_status: readCostLimitStatus(row.cost_limit_status),
+    replayed: boolean(row.replayed),
   }
 }
 export function readAccessKeyRow(value: unknown): AccessKeyRow {
@@ -299,4 +321,20 @@ export async function resetAccessQuota(
     json: { rule_ids: ruleIDs },
     signal,
   })
+}
+export async function adjustAccessQuota(
+  client: ApiClient,
+  id: number,
+  body: CostRuleAdjustRequest,
+  operation: string,
+  signal: AbortSignal,
+): Promise<CostRuleAdjustResult> {
+  return readRuleAdjustResult(
+    await client.request(`/api/access-keys/${id}/cost-limits/adjust`, {
+      method: 'POST',
+      json: body,
+      headers: { 'Idempotency-Key': operation },
+      signal,
+    }),
+  )
 }

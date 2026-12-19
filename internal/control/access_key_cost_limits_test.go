@@ -439,6 +439,413 @@ func assertAccessKeyCostLimitPeriodPermutation(
 	}
 }
 
+func TestAccessKeyCostLimitAdjustmentPreservesStateAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+	fixture, engine := newAccessKeyCostLimitHTTPFixture(t)
+	created := serveAccessKeyCostLimitRequest(t, engine, http.MethodPost, "/api/access-keys", `{
+		"name":"adjustable",
+		"cost_limit_rules":[
+			{"kind":"total","limit_usd":"100"},
+			{"kind":"periodic","limit_usd":"20","period_seconds":18000}
+		]
+	}`, "00000000-0000-4000-8000-000000009100")
+	if created.Code != http.StatusOK {
+		t.Fatalf("POST = %d %s, want 200", created.Code, created.Body.String())
+	}
+	var createdEnvelope struct {
+		Data AccessKeyCreateResult `json:"data"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &createdEnvelope); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	if len(createdEnvelope.Data.CostLimitRules) != 2 {
+		t.Fatalf("created rules = %#v", createdEnvelope.Data.CostLimitRules)
+	}
+	totalRule := createdEnvelope.Data.CostLimitRules[0]
+	periodicRule := createdEnvelope.Data.CostLimitRules[1]
+
+	now := time.Unix(1_787_184_000, 0).UTC()
+	fixture.service.now = func() time.Time { return now }
+	ticket, decision := fixture.accessQuota.Admit(createdEnvelope.Data.ID, now)
+	if !decision.Allowed {
+		t.Fatalf("Admit() = %#v", decision)
+	}
+	fixture.accessQuota.Complete(ticket, 15_000_000_000)
+	before := fixture.accessQuota.Snapshot(createdEnvelope.Data.ID, now)
+	if len(before.Rules) != 2 || before.Rules[1].WindowStartedAtMS == nil ||
+		before.Rules[1].WindowEndsAtMS == nil {
+		t.Fatalf("runtime before adjustment = %#v", before)
+	}
+	const seededSnapshotVersion = uint64(9)
+	if err := fixture.db.Model(&models.AccessKeyCostLimitState{}).
+		Where("rule_id = ?", totalRule.ID).
+		Updates(map[string]any{
+			"used_nano_usd":    int64(15_000_000_000),
+			"snapshot_version": seededSnapshotVersion,
+		}).Error; err != nil {
+		t.Fatalf("seed total state: %v", err)
+	}
+	if err := fixture.db.Model(&models.AccessKeyCostLimitState{}).
+		Where("rule_id = ?", periodicRule.ID).
+		Updates(map[string]any{
+			"used_nano_usd":        int64(15_000_000_000),
+			"window_started_at_ms": *before.Rules[1].WindowStartedAtMS,
+			"window_ends_at_ms":    *before.Rules[1].WindowEndsAtMS,
+			"window_generation":    before.Rules[1].WindowGeneration,
+			"snapshot_version":     seededSnapshotVersion,
+		}).Error; err != nil {
+		t.Fatalf("seed periodic state: %v", err)
+	}
+
+	adjustPath := fmt.Sprintf("/api/access-keys/%d/cost-limits/adjust", createdEnvelope.Data.ID)
+	increaseBody := fmt.Sprintf(
+		`{"rule_id":%d,"direction":"increase","amount_usd":"10"}`,
+		totalRule.ID,
+	)
+	const increaseKey = "00000000-0000-4000-8000-000000009101"
+	increased := serveAccessKeyCostLimitRequest(t, engine, http.MethodPost, adjustPath, increaseBody, increaseKey)
+	if increased.Code != http.StatusOK {
+		t.Fatalf("POST adjust increase = %d %s, want 200", increased.Code, increased.Body.String())
+	}
+	var increasedEnvelope struct {
+		Data AccessKeyCostLimitAdjustResult `json:"data"`
+	}
+	if err := json.Unmarshal(increased.Body.Bytes(), &increasedEnvelope); err != nil {
+		t.Fatalf("decode adjust response: %v", err)
+	}
+	adjusted := increasedEnvelope.Data
+	if adjusted.Replayed || adjusted.Rule.ID != totalRule.ID || adjusted.Rule.Kind != accessquota.KindTotal ||
+		adjusted.Rule.LimitUSD != "110" || adjusted.Rule.PeriodSeconds != 0 {
+		t.Fatalf("adjust response rule = %#v replayed=%v", adjusted.Rule, adjusted.Replayed)
+	}
+	if adjusted.CostLimitStatus == nil || !adjusted.CostLimitStatus.Allowed ||
+		!adjusted.CostLimitStatus.Recoverable || len(adjusted.CostLimitStatus.Rules) != 2 {
+		t.Fatalf("adjust response status = %#v", adjusted.CostLimitStatus)
+	}
+	totalStatus := findCostLimitRuleStatus(t, *adjusted.CostLimitStatus, totalRule.ID)
+	if totalStatus.LimitUSD != "110" || totalStatus.UsedUSD != "15" ||
+		totalStatus.RemainingUSD != "95" || totalStatus.Status != accessquota.RuleStatusAvailable {
+		t.Fatalf("adjusted total status = %#v", totalStatus)
+	}
+	periodicStatus := findCostLimitRuleStatus(t, *adjusted.CostLimitStatus, periodicRule.ID)
+	if periodicStatus.LimitUSD != "20" || periodicStatus.UsedUSD != "15" ||
+		periodicStatus.RemainingUSD != "5" ||
+		periodicStatus.WindowStartedAtMS == nil || periodicStatus.WindowEndsAtMS == nil ||
+		*periodicStatus.WindowStartedAtMS != *before.Rules[1].WindowStartedAtMS ||
+		*periodicStatus.WindowEndsAtMS != *before.Rules[1].WindowEndsAtMS {
+		t.Fatalf("adjusted periodic status = %#v", periodicStatus)
+	}
+	stored := loadAccessKeyCostLimitRules(t, fixture, createdEnvelope.Data.ID)
+	if stored[0].ID != totalRule.ID || stored[0].LimitNanoUSD != 110_000_000_000 ||
+		stored[0].RuleRevision != 1 {
+		t.Fatalf("stored total rule = %#v", stored[0])
+	}
+	var totalState models.AccessKeyCostLimitState
+	if err := fixture.db.First(&totalState, totalRule.ID).Error; err != nil {
+		t.Fatalf("load total state: %v", err)
+	}
+	if totalState.UsedNanoUSD != 15_000_000_000 || totalState.RuleRevision != 1 ||
+		totalState.WindowStartedAtMS != nil || totalState.WindowEndsAtMS != nil ||
+		totalState.WindowGeneration != 0 || totalState.SnapshotVersion != seededSnapshotVersion {
+		t.Fatalf("total state after adjustment = %#v", totalState)
+	}
+
+	replayed := serveAccessKeyCostLimitRequest(t, engine, http.MethodPost, adjustPath, increaseBody, increaseKey)
+	if replayed.Code != http.StatusOK {
+		t.Fatalf("POST adjust replay = %d %s, want 200", replayed.Code, replayed.Body.String())
+	}
+	var replayedEnvelope struct {
+		Data AccessKeyCostLimitAdjustResult `json:"data"`
+	}
+	if err := json.Unmarshal(replayed.Body.Bytes(), &replayedEnvelope); err != nil {
+		t.Fatalf("decode replay response: %v", err)
+	}
+	if !replayedEnvelope.Data.Replayed || replayedEnvelope.Data.Rule.LimitUSD != "110" {
+		t.Fatalf("replay data = %#v", replayedEnvelope.Data)
+	}
+	stored = loadAccessKeyCostLimitRules(t, fixture, createdEnvelope.Data.ID)
+	if stored[0].LimitNanoUSD != 110_000_000_000 {
+		t.Fatalf("idempotent replay changed limit = %#v", stored[0])
+	}
+
+	periodicIncrease := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		adjustPath,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"5"}`, periodicRule.ID),
+		"00000000-0000-4000-8000-000000009102",
+	)
+	if periodicIncrease.Code != http.StatusOK {
+		t.Fatalf("POST adjust periodic = %d %s, want 200", periodicIncrease.Code, periodicIncrease.Body.String())
+	}
+	var periodicEnvelope struct {
+		Data AccessKeyCostLimitAdjustResult `json:"data"`
+	}
+	if err := json.Unmarshal(periodicIncrease.Body.Bytes(), &periodicEnvelope); err != nil {
+		t.Fatalf("decode periodic adjust: %v", err)
+	}
+	periodicAdjusted := findCostLimitRuleStatus(t, *periodicEnvelope.Data.CostLimitStatus, periodicRule.ID)
+	if periodicAdjusted.LimitUSD != "25" || periodicAdjusted.UsedUSD != "15" ||
+		periodicAdjusted.RemainingUSD != "10" ||
+		periodicAdjusted.WindowStartedAtMS == nil || periodicAdjusted.WindowEndsAtMS == nil ||
+		*periodicAdjusted.WindowStartedAtMS != *before.Rules[1].WindowStartedAtMS ||
+		*periodicAdjusted.WindowEndsAtMS != *before.Rules[1].WindowEndsAtMS {
+		t.Fatalf("periodic adjusted status = %#v", periodicAdjusted)
+	}
+	var periodicState models.AccessKeyCostLimitState
+	if err := fixture.db.First(&periodicState, periodicRule.ID).Error; err != nil {
+		t.Fatalf("load periodic state: %v", err)
+	}
+	if periodicState.UsedNanoUSD != 15_000_000_000 || periodicState.RuleRevision != 1 ||
+		periodicState.WindowGeneration != before.Rules[1].WindowGeneration ||
+		periodicState.WindowStartedAtMS == nil || periodicState.WindowEndsAtMS == nil ||
+		*periodicState.WindowStartedAtMS != *before.Rules[1].WindowStartedAtMS ||
+		*periodicState.WindowEndsAtMS != *before.Rules[1].WindowEndsAtMS ||
+		periodicState.SnapshotVersion != seededSnapshotVersion {
+		t.Fatalf("periodic state after adjustment = %#v", periodicState)
+	}
+
+	decreased := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		adjustPath,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"decrease","amount_usd":"96"}`, totalRule.ID),
+		"00000000-0000-4000-8000-000000009103",
+	)
+	if decreased.Code != http.StatusOK {
+		t.Fatalf("POST adjust decrease below used = %d %s, want 200", decreased.Code, decreased.Body.String())
+	}
+	var decreasedEnvelope struct {
+		Data AccessKeyCostLimitAdjustResult `json:"data"`
+	}
+	if err := json.Unmarshal(decreased.Body.Bytes(), &decreasedEnvelope); err != nil {
+		t.Fatalf("decode decrease response: %v", err)
+	}
+	decreasedData := decreasedEnvelope.Data
+	if decreasedData.Rule.LimitUSD != "14" || decreasedData.CostLimitStatus == nil ||
+		decreasedData.CostLimitStatus.Allowed || decreasedData.CostLimitStatus.Recoverable ||
+		decreasedData.CostLimitStatus.NextAvailableAtMS != nil {
+		t.Fatalf("decreased response = %#v", decreasedData)
+	}
+	exhaustedTotal := findCostLimitRuleStatus(t, *decreasedData.CostLimitStatus, totalRule.ID)
+	if exhaustedTotal.LimitUSD != "14" || exhaustedTotal.UsedUSD != "15" ||
+		exhaustedTotal.RemainingUSD != "0" || exhaustedTotal.Status != accessquota.RuleStatusExhausted {
+		t.Fatalf("decreased total status = %#v", exhaustedTotal)
+	}
+	stored = loadAccessKeyCostLimitRules(t, fixture, createdEnvelope.Data.ID)
+	if stored[0].LimitNanoUSD != 14_000_000_000 || stored[0].RuleRevision != 1 {
+		t.Fatalf("decreased stored total rule = %#v", stored[0])
+	}
+	if err := fixture.db.First(&totalState, totalRule.ID).Error; err != nil {
+		t.Fatalf("reload total state: %v", err)
+	}
+	if totalState.UsedNanoUSD != 15_000_000_000 || totalState.RuleRevision != 1 ||
+		totalState.WindowStartedAtMS != nil || totalState.WindowEndsAtMS != nil ||
+		totalState.WindowGeneration != 0 || totalState.SnapshotVersion != seededSnapshotVersion {
+		t.Fatalf("total state changed by decrease = %#v", totalState)
+	}
+}
+
+func TestAccessKeyCostLimitAdjustmentRejectsInvalidRequests(t *testing.T) {
+	t.Parallel()
+	fixture, engine := newAccessKeyCostLimitHTTPFixture(t)
+	nextSeed := byte(0x21)
+	createKey := func(name, limit, key string) AccessKeyCreateResult {
+		t.Helper()
+		fixture.service.random = bytes.NewReader(bytes.Repeat([]byte{nextSeed}, 16))
+		nextSeed++
+		response := serveAccessKeyCostLimitRequest(
+			t,
+			engine,
+			http.MethodPost,
+			"/api/access-keys",
+			fmt.Sprintf(`{"name":%q,"cost_limit_rules":[{"kind":"total","limit_usd":%q}]}`, name, limit),
+			key,
+		)
+		if response.Code != http.StatusOK {
+			t.Fatalf("POST create %s = %d %s", name, response.Code, response.Body.String())
+		}
+		var envelope struct {
+			Data AccessKeyCreateResult `json:"data"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("decode create %s: %v", name, err)
+		}
+		return envelope.Data
+	}
+	first := createKey("first", "10", "00000000-0000-4000-8000-000000009200")
+	second := createKey("second", "5", "00000000-0000-4000-8000-000000009201")
+	maxed := createKey("maxed", "9223372036.854775807", "00000000-0000-4000-8000-000000009202")
+	firstRule := first.CostLimitRules[0]
+	secondRule := second.CostLimitRules[0]
+	maxedRule := maxed.CostLimitRules[0]
+	path := fmt.Sprintf("/api/access-keys/%d/cost-limits/adjust", first.ID)
+
+	invalidBodies := []string{
+		`{"rule_id":0,"direction":"increase","amount_usd":"1"}`,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"up","amount_usd":"1"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"","amount_usd":"1"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"0"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"-1"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1.0000000001"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":""}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"abc"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":" 1"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"decrease","amount_usd":"10"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"decrease","amount_usd":"11"}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`, secondRule.ID),
+		`{"rule_id":999999,"direction":"increase","amount_usd":"1"}`,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1","extra":true}`, firstRule.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1"} trailing`, firstRule.ID),
+	}
+	for index, body := range invalidBodies {
+		response := serveAccessKeyCostLimitRequest(
+			t,
+			engine,
+			http.MethodPost,
+			path,
+			body,
+			fmt.Sprintf("00000000-0000-4000-8000-%012d", 9210+index),
+		)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("adjust body %d = %d %s, want 400", index, response.Code, response.Body.String())
+		}
+	}
+	overflow := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		fmt.Sprintf("/api/access-keys/%d/cost-limits/adjust", maxed.ID),
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"0.000000001"}`, maxedRule.ID),
+		"00000000-0000-4000-8000-000000009230",
+	)
+	if overflow.Code != http.StatusBadRequest {
+		t.Fatalf("adjust overflow = %d %s, want 400", overflow.Code, overflow.Body.String())
+	}
+	missingKey := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		"/api/access-keys/999999/cost-limits/adjust",
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`, firstRule.ID),
+		"00000000-0000-4000-8000-000000009231",
+	)
+	if missingKey.Code != http.StatusNotFound {
+		t.Fatalf("adjust missing key = %d %s, want 404", missingKey.Code, missingKey.Body.String())
+	}
+	missingIdempotency := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		path,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`, firstRule.ID),
+		"",
+	)
+	if missingIdempotency.Code != http.StatusPreconditionRequired {
+		t.Fatalf("adjust missing idempotency key = %d %s, want 412", missingIdempotency.Code, missingIdempotency.Body.String())
+	}
+	invalidIdempotency := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		path,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`, firstRule.ID),
+		"not-a-uuid",
+	)
+	if invalidIdempotency.Code != http.StatusBadRequest {
+		t.Fatalf("adjust invalid idempotency key = %d %s, want 400", invalidIdempotency.Code, invalidIdempotency.Body.String())
+	}
+	stored := loadAccessKeyCostLimitRules(t, fixture, first.ID)
+	if len(stored) != 1 || stored[0].LimitNanoUSD != 10_000_000_000 || stored[0].RuleRevision != 1 {
+		t.Fatalf("invalid adjustments modified stored rule = %#v", stored)
+	}
+}
+
+func TestAccessKeyCostLimitAdjustmentIdempotencyKeyReuseConflict(t *testing.T) {
+	t.Parallel()
+	fixture, engine := newAccessKeyCostLimitHTTPFixture(t)
+	created := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		"/api/access-keys",
+		`{"name":"conflict","cost_limit_rules":[{"kind":"total","limit_usd":"10"}]}`,
+		"00000000-0000-4000-8000-000000009300",
+	)
+	if created.Code != http.StatusOK {
+		t.Fatalf("POST = %d %s, want 200", created.Code, created.Body.String())
+	}
+	var createdEnvelope struct {
+		Data AccessKeyCreateResult `json:"data"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &createdEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	rule := createdEnvelope.Data.CostLimitRules[0]
+	path := fmt.Sprintf("/api/access-keys/%d/cost-limits/adjust", createdEnvelope.Data.ID)
+	const key = "00000000-0000-4000-8000-000000009301"
+	first := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		path,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`, rule.ID),
+		key,
+	)
+	if first.Code != http.StatusOK {
+		t.Fatalf("first adjust = %d %s, want 200", first.Code, first.Body.String())
+	}
+	conflict := serveAccessKeyCostLimitRequest(
+		t,
+		engine,
+		http.MethodPost,
+		path,
+		fmt.Sprintf(`{"rule_id":%d,"direction":"increase","amount_usd":"2"}`, rule.ID),
+		key,
+	)
+	if conflict.Code != http.StatusConflict {
+		t.Fatalf("reused key = %d %s, want 409", conflict.Code, conflict.Body.String())
+	}
+	var errorEnvelope struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(conflict.Body.Bytes(), &errorEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	if errorEnvelope.Code != "IDEMPOTENCY_KEY_REUSED" {
+		t.Fatalf("reused key error code = %q", errorEnvelope.Code)
+	}
+	stored := loadAccessKeyCostLimitRules(t, fixture, createdEnvelope.Data.ID)
+	if len(stored) != 1 || stored[0].LimitNanoUSD != 11_000_000_000 {
+		t.Fatalf("stored rule after conflict = %#v", stored)
+	}
+	var operation models.ControlOperation
+	if err := fixture.db.Where("idempotency_key = ?", key).Take(&operation).Error; err != nil {
+		t.Fatalf("load control operation: %v", err)
+	}
+	if operation.OperationKind != string(operationKindAccessKeyCostLimitAdjust) ||
+		operation.ResourceIdentity != fmt.Sprintf("access-key:%d", createdEnvelope.Data.ID) {
+		t.Fatalf("control operation = %#v", operation)
+	}
+}
+
+func findCostLimitRuleStatus(
+	t *testing.T,
+	status AccessKeyCostLimitStatus,
+	ruleID uint,
+) AccessKeyCostLimitRuleStatus {
+	t.Helper()
+	for _, rule := range status.Rules {
+		if rule.ID == ruleID {
+			return rule
+		}
+	}
+	t.Fatalf("cost limit status missing rule %d: %#v", ruleID, status.Rules)
+	return AccessKeyCostLimitRuleStatus{}
+}
+
 func newAccessKeyCostLimitHTTPFixture(t *testing.T) (serviceFixture, *gin.Engine) {
 	t.Helper()
 	initControlI18n(t)

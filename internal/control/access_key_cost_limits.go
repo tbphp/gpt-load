@@ -2,12 +2,16 @@ package control
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"sort"
 
 	"gorm.io/gorm"
 
 	"gpt-load/internal/accessquota"
+	"gpt-load/internal/platform/canonicaljson"
 	app_errors "gpt-load/internal/platform/errors"
 	"gpt-load/internal/pricing"
 	"gpt-load/internal/storage/models"
@@ -214,6 +218,163 @@ func reconcileAccessKeyCostLimitRules(
 	return loadAccessKeyCostLimitRuleRows(tx, accessKeyID)
 }
 
+type normalizedAccessKeyCostLimitAdjust struct {
+	RuleID        uint
+	Direction     AccessKeyCostLimitAdjustDirection
+	AmountNanoUSD int64
+}
+
+func normalizeAccessKeyCostLimitAdjust(
+	request AccessKeyCostLimitAdjustRequest,
+) (normalizedAccessKeyCostLimitAdjust, error) {
+	if request.RuleID == 0 {
+		return normalizedAccessKeyCostLimitAdjust{}, app_errors.ErrValidation
+	}
+	switch request.Direction {
+	case AccessKeyCostLimitAdjustIncrease, AccessKeyCostLimitAdjustDecrease:
+	default:
+		return normalizedAccessKeyCostLimitAdjust{}, app_errors.ErrValidation
+	}
+	amount, err := pricing.ParseUSD(request.AmountUSD)
+	if err != nil || amount <= 0 {
+		return normalizedAccessKeyCostLimitAdjust{}, app_errors.ErrValidation
+	}
+	return normalizedAccessKeyCostLimitAdjust{
+		RuleID:        request.RuleID,
+		Direction:     request.Direction,
+		AmountNanoUSD: int64(amount),
+	}, nil
+}
+
+func adjustedAccessKeyCostLimit(
+	currentNanoUSD int64,
+	adjustment normalizedAccessKeyCostLimitAdjust,
+) (int64, error) {
+	switch adjustment.Direction {
+	case AccessKeyCostLimitAdjustIncrease:
+		if adjustment.AmountNanoUSD > math.MaxInt64-currentNanoUSD {
+			return 0, app_errors.ErrValidation
+		}
+		return currentNanoUSD + adjustment.AmountNanoUSD, nil
+	case AccessKeyCostLimitAdjustDecrease:
+		if adjustment.AmountNanoUSD >= currentNanoUSD {
+			return 0, app_errors.ErrValidation
+		}
+		return currentNanoUSD - adjustment.AmountNanoUSD, nil
+	default:
+		return 0, app_errors.ErrValidation
+	}
+}
+
+// AdjustAccessKeyCostLimitRuleIdempotent 在现有额度上原子增减金额，保留规则修订号与已用量。
+func (s *Service) AdjustAccessKeyCostLimitRuleIdempotent(
+	ctx context.Context,
+	idempotencyKey string,
+	accessKeyID uint,
+	request AccessKeyCostLimitAdjustRequest,
+) (AccessKeyCostLimitAdjustResult, error) {
+	if accessKeyID == 0 {
+		return AccessKeyCostLimitAdjustResult{}, app_errors.ErrBadRequest
+	}
+	adjustment, err := normalizeAccessKeyCostLimitAdjust(request)
+	if err != nil {
+		return AccessKeyCostLimitAdjustResult{}, err
+	}
+	canonicalBody, err := canonicalIdempotencyBody(struct {
+		RuleID    uint                              `json:"rule_id"`
+		Direction AccessKeyCostLimitAdjustDirection `json:"direction"`
+		AmountUSD string                            `json:"amount_usd"`
+	}{
+		RuleID:    adjustment.RuleID,
+		Direction: adjustment.Direction,
+		AmountUSD: pricing.FormatUSD(pricing.NanoUSD(adjustment.AmountNanoUSD)),
+	})
+	if err != nil {
+		return AccessKeyCostLimitAdjustResult{}, app_errors.ErrInternalServer
+	}
+	identity := fmt.Sprintf("access-key:%d", accessKeyID)
+	digest, err := buildIdempotencyDigest(idempotencyDigestInput{
+		Version:         1,
+		Method:          "POST",
+		OperationKind:   operationKindAccessKeyCostLimitAdjust,
+		PathTemplate:    "/api/access-keys/:id/cost-limits/adjust",
+		ResourceLocator: identity,
+		AuthScopeID:     idempotencyAuthScopeID,
+		CanonicalBody:   canonicalBody,
+	})
+	if err != nil {
+		return AccessKeyCostLimitAdjustResult{}, app_errors.ErrInternalServer
+	}
+
+	operation, err := s.executeIdempotentOperation(ctx, idempotentOperationInput{
+		IdempotencyKey: idempotencyKey,
+		DigestVersion:  1,
+		RequestDigest:  digest.Digest,
+		Kind:           operationKindAccessKeyCostLimitAdjust,
+		Mutate: func(tx *gorm.DB) (idempotentMutationResult, error) {
+			var accessKey models.AccessKey
+			if err := tx.Select("id").First(&accessKey, accessKeyID).Error; err != nil {
+				return idempotentMutationResult{}, app_errors.ParseDBError(err)
+			}
+			var rule models.AccessKeyCostLimitRule
+			if err := tx.Where("id = ? AND access_key_id = ?", adjustment.RuleID, accessKeyID).
+				Take(&rule).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return idempotentMutationResult{}, app_errors.ErrValidation
+				}
+				return idempotentMutationResult{}, app_errors.ParseDBError(err)
+			}
+			nextLimit, err := adjustedAccessKeyCostLimit(rule.LimitNanoUSD, adjustment)
+			if err != nil {
+				return idempotentMutationResult{}, err
+			}
+			result := tx.Model(&models.AccessKeyCostLimitRule{}).
+				Where("id = ? AND access_key_id = ?", rule.ID, accessKeyID).
+				Update("limit_nano_usd", nextLimit)
+			if result.Error != nil {
+				return idempotentMutationResult{}, app_errors.ParseDBError(result.Error)
+			}
+			if result.RowsAffected != 1 {
+				return idempotentMutationResult{}, fmt.Errorf(
+					"adjust access key cost limit rule %d: %w",
+					rule.ID,
+					app_errors.ErrInternalServer,
+				)
+			}
+			rule.LimitNanoUSD = nextLimit
+			encoded, err := canonicaljson.Marshal(mapAccessKeyCostLimitRule(rule))
+			if err != nil {
+				return idempotentMutationResult{}, app_errors.ErrInternalServer
+			}
+			return idempotentMutationResult{
+				ResourceIdentity: identity,
+				CanonicalResult:  encoded,
+			}, nil
+		},
+	})
+	if err != nil {
+		return AccessKeyCostLimitAdjustResult{}, err
+	}
+	var adjustedRule AccessKeyCostLimitRule
+	if err := json.Unmarshal(operation.CanonicalResult, &adjustedRule); err != nil {
+		return AccessKeyCostLimitAdjustResult{}, app_errors.ErrInternalServer
+	}
+	response := AccessKeyCostLimitAdjustResult{
+		Rule:     adjustedRule,
+		Replayed: operation.Replayed,
+	}
+	if s.accessQuota != nil {
+		status := mapAccessKeyCostLimitStatus(s.accessQuota.Snapshot(accessKeyID, s.now()))
+		for _, rule := range status.Rules {
+			if rule.ID == adjustedRule.ID {
+				response.CostLimitStatus = &status
+				break
+			}
+		}
+	}
+	return response, nil
+}
+
 func (s *Service) ResetAccessKeyCostLimitRules(
 	ctx context.Context,
 	accessKeyID uint,
@@ -374,14 +535,18 @@ func loadAccessKeyCostLimitRuleRows(
 	return rows, nil
 }
 
+func mapAccessKeyCostLimitRule(row models.AccessKeyCostLimitRule) AccessKeyCostLimitRule {
+	return AccessKeyCostLimitRule{
+		ID: row.ID, Kind: accessquota.Kind(row.Kind),
+		LimitUSD:      pricing.FormatUSD(pricing.NanoUSD(row.LimitNanoUSD)),
+		PeriodSeconds: row.PeriodSeconds,
+	}
+}
+
 func mapAccessKeyCostLimitRules(rows []models.AccessKeyCostLimitRule) []AccessKeyCostLimitRule {
 	result := make([]AccessKeyCostLimitRule, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, AccessKeyCostLimitRule{
-			ID: row.ID, Kind: accessquota.Kind(row.Kind),
-			LimitUSD:      pricing.FormatUSD(pricing.NanoUSD(row.LimitNanoUSD)),
-			PeriodSeconds: row.PeriodSeconds,
-		})
+		result = append(result, mapAccessKeyCostLimitRule(row))
 	}
 	return result
 }

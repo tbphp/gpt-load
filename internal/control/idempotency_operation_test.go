@@ -27,6 +27,14 @@ func TestOperationRequiredStagesAreKindSpecificAndDetached(t *testing.T) {
 			},
 		},
 		{
+			kind: operationKindAccessKeyCostLimitAdjust,
+			want: []operationStage{
+				operationStageDBCommitted,
+				operationStageSnapshotPublished,
+				operationStageCompleted,
+			},
+		},
+		{
 			kind: operationKindGroupCreate,
 			want: []operationStage{
 				operationStageDBCommitted,

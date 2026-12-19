@@ -535,6 +535,17 @@ func (s *Server) HTTPModule() httproute.Module {
 				s.handleUpdateAccessKey,
 			),
 			controlRoute(
+				"control.access-keys.cost-limits.adjust",
+				http.MethodPost,
+				"/access-keys/:id/cost-limits/adjust",
+				s.auditMutation(newMutationDescriptor(
+					"access_key_cost_limit_adjust",
+					"access_key",
+					accessKeyMutationLocator,
+				)),
+				s.handleAdjustAccessKeyCostLimit,
+			),
+			controlRoute(
 				"control.access-keys.cost-limits.reset",
 				http.MethodPost,
 				"/access-keys/:id/cost-limits/reset",

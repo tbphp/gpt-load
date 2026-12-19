@@ -1012,6 +1012,33 @@ func (s *Server) handleUpdateAccessKey(c *gin.Context) {
 	response.SuccessI18n(c, "common.success", result)
 }
 
+func (s *Server) handleAdjustAccessKeyCostLimit(c *gin.Context) {
+	id, ok := accessKeyID(c)
+	if !ok {
+		return
+	}
+	idempotencyKey, ok := requiredIdempotencyKey(c, "adjust_access_key_cost_limit")
+	if !ok {
+		return
+	}
+	var request AccessKeyCostLimitAdjustRequest
+	if err := bindStrictJSON(c, &request); err != nil {
+		writeServiceError(c, "adjust_access_key_cost_limit", mapControlJSONError(err))
+		return
+	}
+	result, err := s.service.AdjustAccessKeyCostLimitRuleIdempotent(
+		c.Request.Context(),
+		idempotencyKey,
+		id,
+		request,
+	)
+	if err != nil {
+		writeServiceError(c, "adjust_access_key_cost_limit", err)
+		return
+	}
+	response.SuccessI18n(c, "common.success", result)
+}
+
 func (s *Server) handleResetAccessKeyCostLimits(c *gin.Context) {
 	id, ok := accessKeyID(c)
 	if !ok {

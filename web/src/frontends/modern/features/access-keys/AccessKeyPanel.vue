@@ -2,12 +2,13 @@
 import { useMobileLayout } from '@modern/app/use-mobile-layout'
 import { protocolLabel } from '@modern/i18n/protocols'
 import { Eye, EyeOff, RefreshCw, Trash2 } from '@lucide/vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { DialogRoot } from 'reka-ui'
 import { computed, nextTick, onScopeDispose, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   accessDetailKey,
+  accessKeysKey,
   accessProtocols,
   createAccessKey,
   deleteAccessKey,
@@ -16,10 +17,11 @@ import {
   updateAccessKey,
   type AccessFilters,
   type AccessKey,
+  type CostRuleAdjustResult,
 } from '@modern/api/access-keys'
 import { getGroupWorkspace, groupQueryKey } from '@modern/api/groups'
 import { getSettings, settingsKey } from '@modern/api/settings'
-import { useMessageSource } from '@modern/app/messages'
+import { useMessageSource, useMessages } from '@modern/app/messages'
 import {
   AppProtocolTag,
   AppBadge,
@@ -70,6 +72,8 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; saved: [row: AccessKey, created: boolean]; deleted: [] }>()
 const { t, n, locale } = useI18n()
 const client = useApiClient()
+const cache = useQueryClient()
+const messages = useMessages()
 const controller = new AbortController()
 const query = useQuery({
   queryKey: accessDetailKey(props.id ?? 0),
@@ -384,6 +388,27 @@ function quotaReset(): void {
     base.value = row
     restore(row)
   }
+}
+async function quotaAdjusted(result: CostRuleAdjustResult): Promise<void> {
+  if (!base.value || result.rule.id === undefined) return
+  const ruleID = result.rule.id
+  const current = base.value
+  base.value = {
+    ...current,
+    cost_limit_rules: current.cost_limit_rules.map((rule) =>
+      rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
+    ),
+    cost_limit_status: result.cost_limit_status ?? current.cost_limit_status,
+  }
+  draft.value.rules = draft.value.rules.map((rule) =>
+    rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
+  )
+  initial.value = JSON.stringify(draft.value)
+  messages.show({ tone: 'success', text: t('accessKeys.adjustDone') })
+  await Promise.allSettled([
+    cache.invalidateQueries({ queryKey: accessDetailKey(current.id) }),
+    cache.invalidateQueries({ queryKey: accessKeysKey }),
+  ])
 }
 useMessageSource(() =>
   query.isError.value && initialized.value
@@ -729,11 +754,13 @@ onScopeDispose(() => {
             v-show="!isMobile || mobileTab === 'quota'"
             v-model="draft.rules"
             data-mobile-section="quota"
+            :access-key-id="base?.id"
             :runtime="base?.cost_limit_status"
             :disabled="pending"
             :reset-disabled="dirty"
             :error="fieldError('rules')"
             @reset="openReset"
+            @adjusted="quotaAdjusted"
           />
           <AppFormSection
             v-show="!isMobile || mobileTab === 'scope'"

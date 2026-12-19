@@ -531,6 +531,99 @@ func TestAccessKeyMutationAudit(t *testing.T) {
 		)
 	})
 
+	t.Run("cost limit adjust success", func(t *testing.T) {
+		fixture := newServiceFixture(t)
+		created, err := fixture.service.CreateAccessKey(
+			t.Context(),
+			AccessKeyCreateRequest{
+				Name: "audit-adjust",
+				CostLimitRules: OptionalAccessKeyCostLimitRules{
+					Set: true,
+					Values: []AccessKeyCostLimitRuleRequest{{
+						Kind: "total", LimitUSD: "10",
+					}},
+				},
+			},
+		)
+		if err != nil {
+			t.Fatalf("seed limited AccessKey: %v", err)
+		}
+		event, status := runMutationAuditRequest(
+			t,
+			fixture,
+			mutationAuditRequest{
+				method: http.MethodPost,
+				path: fmt.Sprintf(
+					"/api/access-keys/%d/cost-limits/adjust",
+					created.ID,
+				),
+				body: fmt.Sprintf(
+					`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`,
+					created.CostLimitRules[0].ID,
+				),
+				idempotencyKey: "00000000-0000-4000-8000-000000002501",
+			},
+		)
+		assertMutationEvent(
+			t,
+			event,
+			"access_key_cost_limit_adjust",
+			"access_key",
+			fmt.Sprintf("access-key:%d", created.ID),
+			"192.0.2.1",
+			"succeeded",
+			status,
+			"",
+			"info",
+		)
+	})
+
+	t.Run("cost limit adjust rejected", func(t *testing.T) {
+		fixture := newServiceFixture(t)
+		created, err := fixture.service.CreateAccessKey(
+			t.Context(),
+			AccessKeyCreateRequest{
+				Name: "audit-adjust-rejected",
+				CostLimitRules: OptionalAccessKeyCostLimitRules{
+					Set: true,
+					Values: []AccessKeyCostLimitRuleRequest{{
+						Kind: "total", LimitUSD: "10",
+					}},
+				},
+			},
+		)
+		if err != nil {
+			t.Fatalf("seed limited AccessKey: %v", err)
+		}
+		event, status := runMutationAuditRequest(
+			t,
+			fixture,
+			mutationAuditRequest{
+				method: http.MethodPost,
+				path: fmt.Sprintf(
+					"/api/access-keys/%d/cost-limits/adjust",
+					created.ID,
+				),
+				body: fmt.Sprintf(
+					`{"rule_id":%d,"direction":"increase","amount_usd":"1"}`,
+					created.CostLimitRules[0].ID,
+				),
+			},
+		)
+		assertMutationEvent(
+			t,
+			event,
+			"access_key_cost_limit_adjust",
+			"access_key",
+			fmt.Sprintf("access-key:%d", created.ID),
+			"192.0.2.1",
+			"rejected",
+			status,
+			app_errors.ErrIdempotencyKeyRequired.Code,
+			"warning",
+		)
+	})
+
 	for _, test := range []struct {
 		name      string
 		operation string

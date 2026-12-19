@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type {
+  AccessKeyCostLimitAdjustResultDto,
   AccessKeyCostLimitRuleStatusDto,
   AccessKeyCostLimitStatusDto,
 } from '@/api/control/types'
@@ -15,6 +16,7 @@ import QuotaProgressBar from '@/components/ui/QuotaProgressBar.vue'
 import { quotaProgressTone } from '@/lib/quota-progress'
 import { createUUID } from '@/lib/uuid'
 
+import AccessKeyCostLimitAdjust from './AccessKeyCostLimitAdjust.vue'
 import AccessKeyCostLimitWindowTime from './AccessKeyCostLimitWindowTime.vue'
 import type { AccessKeyCostLimitRuleDraft } from './access-key-patch'
 
@@ -22,11 +24,18 @@ const props = defineProps<{
   modelValue: AccessKeyCostLimitRuleDraft[]
   runtimeStatus: AccessKeyCostLimitStatusDto | null
   disabled: boolean
+  accessKeyId?: number
+  adjustDisabled?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: AccessKeyCostLimitRuleDraft[]]
+  adjusted: [result: AccessKeyCostLimitAdjustResultDto]
 }>()
 const { n, t } = useI18n()
+
+function forwardAdjusted(result: AccessKeyCostLimitAdjustResultDto): void {
+  emit('adjusted', result)
+}
 
 const totalCount = computed(() => props.modelValue.filter((rule) => rule.kind === 'total').length)
 const periodicCount = computed(
@@ -223,6 +232,14 @@ function runtimeValueText(runtime: AccessKeyCostLimitRuleStatusDto): string {
               {{ t('accessKeys.costLimits.notAutomatic') }}
             </span>
           </div>
+          <AccessKeyCostLimitAdjust
+            v-if="rule.id !== undefined && accessKeyId !== undefined"
+            :access-key-id="accessKeyId"
+            :rule-id="rule.id"
+            :disabled="disabled"
+            :adjust-disabled="adjustDisabled"
+            @adjusted="forwardAdjusted"
+          />
         </article>
       </div>
     </section>
@@ -338,6 +355,14 @@ function runtimeValueText(runtime: AccessKeyCostLimitRuleStatusDto): string {
               <strong>{{ runtimeValueText(runtimeFor(rule)!) }}</strong>
               <AccessKeyCostLimitWindowTime :rule="runtimeFor(rule)!" />
             </div>
+            <AccessKeyCostLimitAdjust
+              v-if="rule.id !== undefined && accessKeyId !== undefined"
+              :access-key-id="accessKeyId"
+              :rule-id="rule.id"
+              :disabled="disabled"
+              :adjust-disabled="adjustDisabled"
+              @adjusted="forwardAdjusted"
+            />
           </article>
         </div>
       </div>

@@ -270,7 +270,8 @@ func operationGroupID(operation *models.ControlOperation) (uint, error) {
 
 func validateOperationResourceIdentity(kind operationKind, identity string) error {
 	switch kind {
-	case operationKindAccessKeyCreate, operationKindAccessKeyRotate, operationKindAccessKeyUpdate:
+	case operationKindAccessKeyCreate, operationKindAccessKeyRotate, operationKindAccessKeyUpdate,
+		operationKindAccessKeyCostLimitAdjust:
 		_, err := parseResourceIdentity(identity, "access-key")
 		return err
 	case operationKindGroupCreate, operationKindCredentialImport:

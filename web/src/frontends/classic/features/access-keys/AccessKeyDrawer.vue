@@ -6,12 +6,19 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { useApiClient } from '@shared/http/client-context'
 import {
+  accessKeyResources,
   createAccessKey,
   updateAccessKey,
   type CreateAccessKeyRequest,
 } from '@/app/resources/access-keys'
 import { settingsQueryOptions } from '@/app/resources/settings'
-import type { AccessKeyDto, AccessProtocol, GroupOptionDto } from '@/api/control/types'
+import type {
+  AccessKeyCostLimitAdjustResultDto,
+  AccessKeyDto,
+  AccessProtocol,
+  GroupOptionDto,
+} from '@/api/control/types'
+import { useToast } from '@/app/toast'
 import type { ChannelDto } from '@/app/resources/channels'
 import { ApiError, RequestCancelledError } from '@shared/http/errors'
 import { classifyMutationOutcome } from '@/app/mutation-outcome'
@@ -93,6 +100,7 @@ const emit = defineEmits<{
 }>()
 const client = useApiClient()
 const queryClient = useQueryClient()
+const toast = useToast()
 const { locale, t } = useI18n()
 const formFields = ref<InstanceType<typeof AccessKeyFormFields>>()
 const base = ref<AccessKeyDto | null>(null)
@@ -378,6 +386,25 @@ async function setOpen(open: boolean): Promise<void> {
   if (!open && !(await unsavedChanges.confirmDiscard())) return
   if (!open) clearLocalState()
   emit('update:open', open)
+}
+
+function handleAdjusted(result: AccessKeyCostLimitAdjustResultDto): void {
+  if (!base.value) return
+  const ruleID = result.rule.id
+  base.value = {
+    ...base.value,
+    cost_limit_rules: base.value.cost_limit_rules.map((rule) =>
+      rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
+    ),
+    cost_limit_status: result.cost_limit_status ?? base.value.cost_limit_status,
+  }
+  draft.value.costLimitRules = draft.value.costLimitRules.map((rule) =>
+    rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
+  )
+  void applyInvalidationPlan(queryClient, mutationInvalidationPlans.accessKey.adjust).catch(() => {
+    void queryClient.invalidateQueries({ queryKey: accessKeyResources.collection.queryKey })
+  })
+  toast.show({ message: t('accessKeys.drawer.costLimits.adjustDone') })
 }
 
 function handleDeleted(name: string): void {
@@ -881,7 +908,10 @@ onBeforeUnmount(clearLocalState)
           :model-value="draft.costLimitRules"
           :runtime-status="base?.cost_limit_status ?? null"
           :disabled="formLocked"
+          :access-key-id="base?.id"
+          :adjust-disabled="dirty"
           @update:model-value="draft.costLimitRules = $event"
+          @adjusted="handleAdjusted"
         />
       </section>
 

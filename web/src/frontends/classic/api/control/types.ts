@@ -562,6 +562,20 @@ export interface AccessKeyCostLimitStatusDto {
   rules: AccessKeyCostLimitRuleStatusDto[]
 }
 
+export type AccessKeyCostLimitAdjustDirection = 'increase' | 'decrease'
+
+export interface AccessKeyCostLimitAdjustRequest {
+  rule_id: number
+  direction: AccessKeyCostLimitAdjustDirection
+  amount_usd: string
+}
+
+export interface AccessKeyCostLimitAdjustResultDto {
+  rule: AccessKeyCostLimitRuleDto
+  cost_limit_status: AccessKeyCostLimitStatusDto | null
+  replayed: boolean
+}
+
 export interface HealthAccessKeyCostLimitDto {
   access_key_id: number
   name: string

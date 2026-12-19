@@ -23,11 +23,12 @@ const (
 type operationKind string
 
 const (
-	operationKindAccessKeyCreate  operationKind = "access_key_create"
-	operationKindAccessKeyRotate  operationKind = "access_key_rotate"
-	operationKindAccessKeyUpdate  operationKind = "access_key_update"
-	operationKindGroupCreate      operationKind = "group_create"
-	operationKindCredentialImport operationKind = "credential_import"
+	operationKindAccessKeyCreate          operationKind = "access_key_create"
+	operationKindAccessKeyRotate          operationKind = "access_key_rotate"
+	operationKindAccessKeyUpdate          operationKind = "access_key_update"
+	operationKindAccessKeyCostLimitAdjust operationKind = "access_key_cost_limit_adjust"
+	operationKindGroupCreate              operationKind = "group_create"
+	operationKindCredentialImport         operationKind = "credential_import"
 )
 
 type idempotencyDigestInput struct {
@@ -106,8 +107,8 @@ func buildIdempotencyDigest(
 
 func (kind operationKind) valid() bool {
 	switch kind {
-	case operationKindAccessKeyCreate, operationKindAccessKeyRotate, operationKindAccessKeyUpdate, operationKindGroupCreate,
-		operationKindCredentialImport:
+	case operationKindAccessKeyCreate, operationKindAccessKeyRotate, operationKindAccessKeyUpdate,
+		operationKindAccessKeyCostLimitAdjust, operationKindGroupCreate, operationKindCredentialImport:
 		return true
 	default:
 		return false

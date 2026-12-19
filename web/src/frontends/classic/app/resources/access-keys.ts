@@ -10,6 +10,8 @@ import type {
   AccessKeyCollectionPaginationDto,
   AccessKeyCollectionResponseDto,
   AccessKeyCollectionSummaryDto,
+  AccessKeyCostLimitAdjustRequest,
+  AccessKeyCostLimitAdjustResultDto,
   AccessKeyCostLimitKind,
   AccessKeyCostLimitRuleDto,
   AccessKeyCostLimitRuleStatusDto,
@@ -44,6 +46,9 @@ export type {
   AccessKeyCollectionPaginationDto,
   AccessKeyCollectionResponseDto,
   AccessKeyCollectionSummaryDto,
+  AccessKeyCostLimitAdjustDirection,
+  AccessKeyCostLimitAdjustRequest,
+  AccessKeyCostLimitAdjustResultDto,
   AccessKeyDto,
   AccessKeyFiltersDto,
   AccessKeyOptionDto,
@@ -122,6 +127,7 @@ const costLimitStatusFields = [
   'next_available_at_ms',
   'rules',
 ] as const
+const costLimitAdjustResultFields = ['rule', 'cost_limit_status', 'replayed'] as const
 
 function invalidResponse(): never {
   throw new InvalidResponseError()
@@ -259,6 +265,34 @@ export function projectAccessKeyCostLimitStatus(value: unknown): AccessKeyCostLi
     recoverable,
     next_available_at_ms: nextAvailable,
     rules,
+  }
+}
+
+export function projectAccessKeyCostLimitAdjustResult(
+  value: unknown,
+): AccessKeyCostLimitAdjustResultDto {
+  const record = projectRecord(value)
+  assertNoSecretLikeFields(record, costLimitAdjustResultFields)
+  const rule = projectAccessKeyCostLimitRule(record.rule)
+  const costLimitStatus =
+    record.cost_limit_status === undefined || record.cost_limit_status === null
+      ? null
+      : projectAccessKeyCostLimitStatus(record.cost_limit_status)
+  if (costLimitStatus !== null) {
+    const adjusted = costLimitStatus.rules.find((item) => item.id === rule.id)
+    if (
+      !adjusted ||
+      adjusted.kind !== rule.kind ||
+      adjusted.limit_usd !== rule.limit_usd ||
+      adjusted.period_seconds !== rule.period_seconds
+    ) {
+      invalidResponse()
+    }
+  }
+  return {
+    rule,
+    cost_limit_status: costLimitStatus,
+    replayed: projectBoolean(record.replayed),
   }
 }
 
@@ -540,6 +574,23 @@ export function resetAccessKeyCostLimits(
     json: { rule_ids: ruleIDs },
     signal,
   })
+}
+
+export async function adjustAccessKeyCostLimit(
+  client: ApiClient,
+  id: number,
+  body: AccessKeyCostLimitAdjustRequest,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<AccessKeyCostLimitAdjustResultDto> {
+  return projectAccessKeyCostLimitAdjustResult(
+    await client.request(`/api/access-keys/${id}/cost-limits/adjust`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      json: body,
+      signal,
+    }),
+  )
 }
 
 export const accessKeyResources = {

@@ -70,6 +70,7 @@ func TestSharedAPIResponseFieldsMatchClassicContracts(t *testing.T) {
 		{"access-keys", "costLimitRuleFields", AccessKeyCostLimitRule{}},
 		{"access-keys", "costLimitRuleStatusFields", AccessKeyCostLimitRuleStatus{}},
 		{"access-keys", "costLimitStatusFields", AccessKeyCostLimitStatus{}},
+		{"access-keys", "costLimitAdjustResultFields", AccessKeyCostLimitAdjustResult{}},
 		{"home", "homeBaseFields", homeResponse{}},
 		{"home", "inventoryFields", HomeInventory{}},
 		{"home", "accessKeyFields", HomeAccessKey{}},
