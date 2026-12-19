@@ -77,8 +77,8 @@ func TestAdapterRejectsOnlyLossyMidConversationInstructions(t *testing.T) {
 						} else {
 							evidence = adapter.Execute(t.Context(), spec).Error
 						}
-						wantRejected := role != "user" && mode == execution.RouteConverted &&
-							(channelID == channel.Claude || channelID == channel.Antigravity)
+						// Antigravity 的转换器把中途指令以 <system-reminder> 用户内容留在原位，放行。
+						wantRejected := role != "user" && mode == execution.RouteConverted && channelID == channel.Claude
 						if wantRejected {
 							if preparer.calls != 0 || evidence == nil || evidence.Kind != execution.ErrorKindConversionUnsupported ||
 								evidence.Code != execution.ErrorCodeCriticalSemanticLoss {

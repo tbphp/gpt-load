@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,7 +30,6 @@ func TestConvertedMidConversationInstructionsAreNotWeakened(t *testing.T) {
 			{"unsupported position", channel.Anthropic, "claude-opus-4-8", []string{"user", "assistant", "system", "user"}, true},
 			{"supported position", channel.Anthropic, "claude-opus-4-8", []string{"user", "system", "assistant"}, false},
 			{"ordinary user reminder", channel.Anthropic, "claude-sonnet-4-6", []string{"user", "assistant", "user"}, false},
-			{"Gemini system hoist", channel.Gemini, "gemini-2.5-pro", []string{"user", "assistant", "system", "user"}, true},
 		} {
 			for _, stream := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/stream=%t", clientProtocol, test.name, stream), func(t *testing.T) {
@@ -55,8 +55,7 @@ func TestConvertedMidConversationInstructionsAreNotWeakened(t *testing.T) {
 						}
 					}))
 					defer server.Close()
-					runtime := newProtocolTestRuntime(t, testRuntimeOptions{allowPrivateNetwork: true,
-						anthropicBaseURL: server.URL, geminiBaseURL: server.URL + "/v1beta"})
+					runtime := newProtocolTestRuntime(t, testRuntimeOptions{allowPrivateNetwork: true, anthropicBaseURL: server.URL})
 					operation, path, field := execution.OperationChatCompletion, "/v1/chat/completions", "messages"
 					if clientProtocol == protocol.OpenAIResponses {
 						operation, path, field = execution.OperationResponsesCreate, "/v1/responses", "input"
@@ -85,6 +84,93 @@ func TestConvertedMidConversationInstructionsAreNotWeakened(t *testing.T) {
 						}
 					} else if calls.Load() != 1 || evidence != nil {
 						t.Fatalf("supported conversion: calls=%d error=%+v", calls.Load(), evidence)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestConvertedGeminiKeepsMidConversationInstructionsInPlace(t *testing.T) {
+	t.Parallel()
+	type geminiPart struct {
+		Text string `json:"text"`
+	}
+	for _, clientProtocol := range []protocol.Protocol{protocol.OpenAICompletions, protocol.OpenAIResponses} {
+		for _, role := range []string{"system", "developer"} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%t", clientProtocol, role, stream), func(t *testing.T) {
+					var calls atomic.Int64
+					server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+						calls.Add(1)
+						var received struct {
+							SystemInstruction struct {
+								Parts []geminiPart `json:"parts"`
+							} `json:"systemInstruction"`
+							Contents []struct {
+								Role  string       `json:"role"`
+								Parts []geminiPart `json:"parts"`
+							} `json:"contents"`
+						}
+						if err := json.NewDecoder(request.Body).Decode(&received); err != nil {
+							t.Error(err)
+						}
+						var system, turns []string
+						for _, part := range received.SystemInstruction.Parts {
+							system = append(system, part.Text)
+						}
+						for _, content := range received.Contents {
+							for _, part := range content.Parts {
+								turns = append(turns, content.Role+": "+part.Text)
+							}
+						}
+						// Gemini 没有中途系统角色：保留开头的全局指令，中途指令以标记过的用户轮次留在原位。
+						want := []string{
+							"user: first question", "model: first answer", "user: second question",
+							"user: <system-reminder>\nmid instruction\n</system-reminder>\n", "user: final question",
+						}
+						if !slices.Equal(system, []string{"global instruction"}) || !slices.Equal(turns, want) {
+							t.Errorf("mid-conversation instruction did not stay in place: system=%q contents=%q", system, turns)
+						}
+						writer.Header().Set("Content-Type", "application/json")
+						response := geminiResponsesConvertedFixture
+						if stream {
+							writer.Header().Set("Content-Type", "text/event-stream")
+							response = geminiResponsesStreamFixture
+						}
+						_, _ = io.WriteString(writer, response)
+					}))
+					defer server.Close()
+					runtime := newProtocolTestRuntime(t, testRuntimeOptions{allowPrivateNetwork: true, geminiBaseURL: server.URL + "/v1beta"})
+					operation, path, field := execution.OperationChatCompletion, "/v1/chat/completions", "messages"
+					if clientProtocol == protocol.OpenAIResponses {
+						operation, path, field = execution.OperationResponsesCreate, "/v1/responses", "input"
+					}
+					request := map[string]any{"model": "client-model", "stream": stream, field: []map[string]any{
+						{"role": "system", "content": "global instruction"},
+						{"role": "user", "content": "first question"},
+						{"role": "assistant", "content": "first answer"},
+						{"role": "user", "content": "second question"},
+						{"role": role, "content": "mid instruction"},
+						{"role": "user", "content": "final question"},
+					}}
+					if clientProtocol == protocol.OpenAIResponses {
+						request["store"] = false
+					}
+					body, err := json.Marshal(request)
+					if err != nil {
+						t.Fatal(err)
+					}
+					spec := convertedSpec(channel.Gemini, clientProtocol, operation, path, body)
+					spec.UpstreamModel = "gemini-2.5-pro"
+					var evidence *execution.ErrorEvidence
+					if stream {
+						evidence = runtime.ExecuteStream(t.Context(), spec, func(execution.StreamEvent) error { return nil }).Error
+					} else {
+						evidence = runtime.Execute(t.Context(), spec).Error
+					}
+					if calls.Load() != 1 || evidence != nil {
+						t.Fatalf("mid-conversation instruction was not forwarded: calls=%d error=%+v", calls.Load(), evidence)
 					}
 				})
 			}
@@ -285,7 +371,9 @@ func TestCloudConversionKeepsSupportedSystemRoles(t *testing.T) {
 		wantError  bool
 	}{
 		{channel.GoogleVertex, "claude-opus-4-8", `{"location":"us-central1"}`, `{"service_account_json":"{\"type\":\"service_account\",\"project_id\":\"test-project\",\"client_email\":\"svc@example.com\",\"private_key\":\"synthetic\"}"}`, true},
-		{channel.GoogleVertex, "gemini-2.5-pro", `{"location":"us-central1"}`, `{"service_account_json":"{\"type\":\"service_account\",\"project_id\":\"test-project\",\"client_email\":\"svc@example.com\",\"private_key\":\"synthetic\"}"}`, true},
+		// 走 Gemini 转换器的模型与 Gemini 渠道一致，中途指令以 <system-reminder> 用户轮次留在原位。
+		{channel.GoogleVertex, "gemini-2.5-pro", `{"location":"us-central1"}`, `{"service_account_json":"{\"type\":\"service_account\",\"project_id\":\"test-project\",\"client_email\":\"svc@example.com\",\"private_key\":\"synthetic\"}"}`, false},
+		{channel.GoogleVertex, "gemma-3-27b-it", `{"location":"us-central1"}`, `{"service_account_json":"{\"type\":\"service_account\",\"project_id\":\"test-project\",\"client_email\":\"svc@example.com\",\"private_key\":\"synthetic\"}"}`, false},
 		{channel.GoogleVertex, "meta/llama-4", `{"location":"us-central1"}`, `{"service_account_json":"{\"type\":\"service_account\",\"project_id\":\"test-project\",\"client_email\":\"svc@example.com\",\"private_key\":\"synthetic\"}"}`, false},
 		{channel.AWSBedrock, "anthropic.claude-opus-4-8", `{"region":"us-east-1"}`, `{"api_key":"synthetic"}`, true},
 		{channel.AWSBedrock, "amazon.nova-pro-v1:0", `{"region":"us-east-1"}`, `{"api_key":"synthetic"}`, true},
@@ -310,7 +398,7 @@ func TestCloudConversionKeepsSupportedSystemRoles(t *testing.T) {
 							t.Fatalf("lossy cloud conversion was not rejected before dispatch: %+v", failure)
 						}
 					} else if failure != nil {
-						t.Fatalf("OpenAI wire can preserve system roles: %+v", failure.Error)
+						t.Fatalf("system roles kept in place were rejected: %+v", failure.Error)
 					}
 				}
 			})

@@ -1116,6 +1116,102 @@ func TestAntigravityExecutionOnlyBridgeConvertsDeclaredUnaryProtocols(t *testing
 	}
 }
 
+func TestAntigravityBridgeKeepsMidConversationInstructionsInPlace(t *testing.T) {
+	credential := AntigravityCredential{
+		Type: ProviderAntigravity, AccessToken: "access-secret", RefreshToken: "refresh-secret",
+		AccountID: "google-account-one", Email: "owner@example.com", ProjectID: "project-one",
+		Expire: "2030-01-01T00:00:00Z",
+	}
+	tests := []struct {
+		name   string
+		format string
+		body   string
+	}{
+		{
+			name: "OpenAI Chat", format: "openai",
+			body: `{"model":"gemini-live","messages":[{"role":"system","content":"global instruction"},{"role":"user","content":"first question"},{"role":"assistant","content":"first answer"},{"role":"user","content":"second question"},{"role":"system","content":"mid instruction"},{"role":"user","content":"final question"}]}`,
+		},
+		{
+			name: "OpenAI Responses", format: "openai-response",
+			body: `{"model":"gemini-live","input":[{"role":"system","content":"global instruction"},{"role":"user","content":"first question"},{"role":"assistant","content":"first answer"},{"role":"user","content":"second question"},{"role":"developer","content":"mid instruction"},{"role":"user","content":"final question"}]}`,
+		},
+		{
+			name: "Anthropic", format: "claude",
+			body: `{"model":"gemini-live","max_tokens":64,"system":"global instruction","messages":[{"role":"user","content":"first question"},{"role":"assistant","content":"first answer"},{"role":"user","content":"second question"},{"role":"system","content":"mid instruction"},{"role":"user","content":"final question"}]}`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			outbound := make(chan []byte, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.URL.Path != "/v1internal:generateContent" {
+					http.NotFound(writer, request)
+					return
+				}
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				select {
+				case outbound <- body:
+				default:
+					t.Error("unexpected second upstream dispatch")
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = writer.Write([]byte(`{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}`))
+			}))
+			defer server.Close()
+
+			executor := newAntigravityHTTPExecutor(server.URL)
+			if _, err := executor.ExecuteCanonical(t.Context(), "credential-one", credential, ExecuteRequest{
+				Model: "gemini-live", Format: test.format, Payload: []byte(test.body), OriginalRequest: []byte(test.body),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var received struct {
+				Request struct {
+					SystemInstruction struct {
+						Parts []struct {
+							Text string `json:"text"`
+						} `json:"parts"`
+					} `json:"systemInstruction"`
+					Contents []struct {
+						Role  string `json:"role"`
+						Parts []struct {
+							Text string `json:"text"`
+						} `json:"parts"`
+					} `json:"contents"`
+				} `json:"request"`
+			}
+			body := <-outbound
+			if err := json.Unmarshal(body, &received); err != nil {
+				t.Fatalf("decode upstream body: %v", err)
+			}
+			var system string
+			for _, part := range received.Request.SystemInstruction.Parts {
+				system += part.Text + "\n"
+			}
+			var turns []string
+			for _, content := range received.Request.Contents {
+				for _, part := range content.Parts {
+					if part.Text != "" {
+						turns = append(turns, content.Role+": "+part.Text)
+					}
+				}
+			}
+			// gpt-load 放行中途系统指令的前提：它以标记过的用户内容留在原位，不并入全局指令。
+			want := []string{
+				"user: first question", "model: first answer", "user: second question",
+				"user: <system-reminder>\nmid instruction\n</system-reminder>", "user: final question",
+			}
+			if !strings.Contains(system, "global instruction") || strings.Contains(system, "mid instruction") ||
+				strings.Join(turns, "\x00") != strings.Join(want, "\x00") {
+				t.Fatalf("mid-conversation instruction did not stay in place: system=%q contents=%q", system, turns)
+			}
+		})
+	}
+}
+
 func TestAntigravityExecutionOnlyBridgeConvertsDeclaredStreamingProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if got := request.Header.Get("User-Agent"); got != misc.AntigravityRequestUserAgent("antigravity/hub/2.40.0 (aidev_client; os_type=darwin; arch=arm64; cl=1042482837)") {
