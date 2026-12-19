@@ -391,6 +391,7 @@ async function setOpen(open: boolean): Promise<void> {
 function handleAdjusted(result: AccessKeyCostLimitAdjustResultDto): void {
   if (!base.value) return
   const ruleID = result.rule.id
+  const previousLimit = base.value.cost_limit_rules.find((rule) => rule.id === ruleID)?.limit_usd
   base.value = {
     ...base.value,
     cost_limit_rules: base.value.cost_limit_rules.map((rule) =>
@@ -398,9 +399,13 @@ function handleAdjusted(result: AccessKeyCostLimitAdjustResultDto): void {
     ),
     cost_limit_status: result.cost_limit_status ?? base.value.cost_limit_status,
   }
-  draft.value.costLimitRules = draft.value.costLimitRules.map((rule) =>
-    rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
-  )
+  if (previousLimit !== undefined) {
+    draft.value.costLimitRules = draft.value.costLimitRules.map((rule) =>
+      rule.id === ruleID && rule.limit_usd === previousLimit
+        ? { ...rule, limit_usd: result.rule.limit_usd }
+        : rule,
+    )
+  }
   void applyInvalidationPlan(queryClient, mutationInvalidationPlans.accessKey.adjust).catch(() => {
     void queryClient.invalidateQueries({ queryKey: accessKeyResources.collection.queryKey })
   })
@@ -415,9 +420,26 @@ function handleDeleted(name: string): void {
 
 watch(
   () => [props.open, props.accessKey, props.copyFrom?.id] as const,
-  ([open]) => {
-    if (open) void resetForOpen()
-    else clearLocalState()
+  (current, previous) => {
+    const [open, accessKey, copyFromID] = current
+    if (!open) {
+      clearLocalState()
+      return
+    }
+    const previousAccessKey = previous?.[1] ?? null
+    const sameAccessKeyRefreshed =
+      base.value !== null &&
+      accessKey !== null &&
+      base.value.id === accessKey.id &&
+      previousAccessKey?.id === accessKey.id &&
+      copyFromID === previous?.[2]
+    if (
+      sameAccessKeyRefreshed &&
+      (dirty.value || pending.value || editReconciliation.value !== null)
+    ) {
+      return
+    }
+    void resetForOpen()
   },
   { immediate: true },
 )

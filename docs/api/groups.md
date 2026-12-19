@@ -977,7 +977,9 @@ curl -sS -X PUT "http://127.0.0.1:3001/api/groups/13/channel" \
 - 无效 `group_id` → `400 BAD_REQUEST`；分组不存在 → `404 NOT_FOUND`；严格 JSON 失败 → `400 INVALID_JSON`。
 - 未知渠道、目标不支持 `api_key`、目标等于当前渠道、订阅分组、目标渠道不支持分组已有代理、参数迁移后缺失必填项、凭据不兼容 → `400 VALIDATION_FAILED`（凭据不兼容带 `data.entry` 等定位信息）。
 - 同目标冲突 → `409 CHANNEL_TARGET_CONFLICT`，`data.groups` 不包含自己。
-- 参数迁移会丢弃目标渠道不认识的旧参数（例如从 `azure_openai` 的 `endpoint` 切到 `openai` 后只保留 `openai` 声明的参数，结果可能是 `{}`）；如果需要新参数值，请在切换前/后通过 `PUT .../settings` 更新 `params`（切换请求本身不接收 `params`）。
+- 参数迁移只保留目标渠道声明且当前已存储的非空参数（例如从 `azure_openai` 的 `endpoint` 切到 `openai` 后只保留 `openai` 声明的参数，结果可能是 `{}`）；切换请求本身不接收 `params`。
+  - 如果目标渠道需要的字段当前渠道也声明，可先通过 `PUT .../settings` 更新共享 `params` 后再切换；目标渠道声明的可选字段也可在切换成功后通过 `PUT .../settings` 补充。
+  - 如果目标渠道要求的是当前渠道不声明且会拒绝的字段（例如 `azure_openai` 不接受 `base_url`，而目标 `openai_compatible` 强制要求 `base_url`），切换前无法通过 `PUT .../settings` 写入该字段，切换时参数迁移缺少必填项也会返回 `400 VALIDATION_FAILED`，因此无法原地切换。请改为通过 `POST /api/groups` 创建目标渠道的新分组并迁移凭据（API Key 可通过下载/导入或重新录入），再通过 `PUT /api/access-keys/:id` 将访问密钥的 `filters.groups` 指向新分组，最后删除旧分组（旧分组仍被访问密钥显式引用时 `DELETE` 返回 `409 GROUP_IN_USE`）。
 - `validation_protocol` 会被重新推导，旧渠道的协议选择不会保留。
 
 ## GET /api/groups/:group_id/models

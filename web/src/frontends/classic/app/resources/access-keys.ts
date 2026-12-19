@@ -278,17 +278,6 @@ export function projectAccessKeyCostLimitAdjustResult(
     record.cost_limit_status === undefined || record.cost_limit_status === null
       ? null
       : projectAccessKeyCostLimitStatus(record.cost_limit_status)
-  if (costLimitStatus !== null) {
-    const adjusted = costLimitStatus.rules.find((item) => item.id === rule.id)
-    if (
-      !adjusted ||
-      adjusted.kind !== rule.kind ||
-      adjusted.limit_usd !== rule.limit_usd ||
-      adjusted.period_seconds !== rule.period_seconds
-    ) {
-      invalidResponse()
-    }
-  }
   return {
     rule,
     cost_limit_status: costLimitStatus,

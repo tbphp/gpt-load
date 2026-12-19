@@ -184,7 +184,7 @@ curl -sS "http://127.0.0.1:3001/api/channels?q=compatible" \
   "data": {
     "items": [
       {
-        "channel_id": "openai-compatible",
+        "channel_id": "openai_compatible",
         "name": "OpenAI Compatible",
         "mark": "OC",
         "icon": "compatible",
@@ -1069,14 +1069,14 @@ curl -sS -X PUT "http://127.0.0.1:3001/api/models/profile" \
 curl -sS -X POST "http://127.0.0.1:3001/api/models/discover" \
   -H "Authorization: Bearer $AUTH_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"channel_id":"openai-compatible","connection_type":"api_key","params":{"base_url":"https://api.example.com/v1"},"credentials":"sk-upstream-example"}'
+  -d '{"channel_id":"openai_compatible","connection_type":"api_key","params":{"base_url":"https://api.example.com/v1"},"credentials":"sk-upstream-example"}'
 ```
 
 请求体：
 
 ```json
 {
-  "channel_id": "openai-compatible",
+  "channel_id": "openai_compatible",
   "connection_type": "api_key",
   "params": {
     "base_url": "https://api.example.com/v1"
@@ -1210,7 +1210,7 @@ curl -sS "http://127.0.0.1:3001/api/model-prices?usage=all&status=all&search=gpt
     "items": [
       {
         "id": 12,
-        "channel_id": "openai-compatible",
+        "channel_id": "openai_compatible",
         "channel_name": "OpenAI Compatible",
         "channel_mark": "OC",
         "channel_icon": "compatible",
@@ -1304,7 +1304,7 @@ curl -sS "http://127.0.0.1:3001/api/model-prices/12" \
     "model_id": "gpt-wire",
     "price": {
       "id": 12,
-      "channel_id": "openai-compatible",
+      "channel_id": "openai_compatible",
       "channel_name": "OpenAI Compatible",
       "channel_mark": "OC",
       "channel_icon": "compatible",
@@ -1367,7 +1367,7 @@ curl -sS "http://127.0.0.1:3001/api/model-prices/12" \
         "group": {
           "id": 7,
           "name": "primary",
-          "channel_id": "openai-compatible",
+          "channel_id": "openai_compatible",
           "params": {
             "base_url": "https://api.example.com/v1"
           },
@@ -1441,7 +1441,7 @@ curl -sS "http://127.0.0.1:3001/api/model-prices/sources" \
       {
         "price": {
           "id": 12,
-          "channel_id": "openai-compatible",
+          "channel_id": "openai_compatible",
           "channel_name": "OpenAI Compatible",
           "channel_mark": "OC",
           "channel_icon": "compatible",
@@ -1577,7 +1577,7 @@ copy 请求体示例：
     "items": [
       {
         "id": 12,
-        "channel_id": "openai-compatible",
+        "channel_id": "openai_compatible",
         "channel_name": "OpenAI Compatible",
         "channel_mark": "OC",
         "channel_icon": "compatible",
@@ -1800,7 +1800,7 @@ curl -sS -X PUT "http://127.0.0.1:3001/api/model-prices/12" \
   "message": "Success",
   "data": {
     "id": 12,
-    "channel_id": "openai-compatible",
+    "channel_id": "openai_compatible",
     "channel_name": "OpenAI Compatible",
     "channel_mark": "OC",
     "channel_icon": "compatible",
@@ -1902,7 +1902,7 @@ curl -sS -X POST "http://127.0.0.1:3001/api/model-prices/12/reset" \
   "message": "Success",
   "data": {
     "id": 12,
-    "channel_id": "openai-compatible",
+    "channel_id": "openai_compatible",
     "channel_name": "OpenAI Compatible",
     "channel_mark": "OC",
     "channel_icon": "compatible",

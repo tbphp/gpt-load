@@ -34,7 +34,7 @@ const adjustAmounts = reactive<Record<string, string>>({})
 const adjustErrors = reactive<Record<string, string>>({})
 const adjustingRuleKey = ref('')
 const quickSteps = [1, 10, 100] as const
-let pendingAdjust: { signature: string; operation: string } | undefined
+const pendingAdjusts = new Map<string, { signature: string; operation: string }>()
 onScopeDispose(() => controller.abort())
 const units = computed(() =>
   Object.keys(periodUnits).map((value) => ({ value, label: t('accessKeys.units.' + value) })),
@@ -80,9 +80,10 @@ async function adjust(
     return
   }
   const signature = `${rule.id}:${direction}:${amount}`
-  const operation =
-    pendingAdjust?.signature === signature ? pendingAdjust.operation : createOperationKey()
-  pendingAdjust = { signature, operation }
+  const pendingKey = String(rule.id)
+  const pending = pendingAdjusts.get(pendingKey)
+  const operation = pending?.signature === signature ? pending.operation : createOperationKey()
+  pendingAdjusts.set(pendingKey, { signature, operation })
   adjustingRuleKey.value = rule.clientKey
   adjustErrors[rule.clientKey] = ''
   try {
@@ -94,7 +95,7 @@ async function adjust(
       controller.signal,
     )
     if (controller.signal.aborted) return
-    pendingAdjust = undefined
+    pendingAdjusts.delete(pendingKey)
     adjustAmounts[rule.clientKey] = ''
     emit('adjusted', result)
   } catch {

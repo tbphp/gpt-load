@@ -408,7 +408,7 @@ Pragma: no-cache
 ### 5.3 CORS 与响应头规则
 
 - 控制面 `/api` 不应用数据面的 CORS/响应头规则；这些规则由系统设置中的 CORS 与响应头配置控制。
-- 数据面中间件仅对 `/v1`、`/v1/...`、`/v1beta`、`/v1beta/...` 路径生效；`/mistral`、`/user/balance`、`/v1/user/balance` 与控制面不在该中间件范围内。
+- 数据面中间件仅对 `/v1`、`/v1/...`、`/v1beta`、`/v1beta/...` 路径生效（因此包含 `/v1/user/balance`）；`/mistral`、`/user/balance` 与控制面不在该中间件范围内。`/v1/user/balance` 会先设置 `Cache-Control: no-store`，但响应头规则可删除或覆盖该响应头（规则同样作用于该路径）；若需要余额响应保持不可缓存，请勿在响应头规则中移除 `Cache-Control`。
 - 允许的 CORS 预检请求（`OPTIONS` + `Origin` + `Access-Control-Request-Method`）在认证前直接返回 `204` 并附带 CORS 响应头；实际响应按配置设置 `Access-Control-Allow-Origin`/`Allow-Credentials`/`Expose-Headers` 及 `Vary`，并按配置覆盖/删除响应头。完整规则见 [data-plane.md](data-plane.md)。
 
 ---

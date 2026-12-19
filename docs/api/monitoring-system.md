@@ -3015,7 +3015,7 @@ curl -sS "http://127.0.0.1:3001/api/modern/groups/7/credentials/42" \
 | `current` | object，可选 | 仅当存在峰值数据时返回当前滑动 60 秒计数 `{ "requests": int64, "rejected": int64 }`（凭据 rejected 恒为 0） |
 | `peak_rpm` | int64，可选 | 窗口内分钟桶峰值；无任何数据时省略 |
 | `requests` | int64 | 窗口内总请求数（按分钟桶合并进程内快照与持久化统计，取绝对值不重复累加） |
-| `rejected` | int64 | 窗口内被拒绝请求数（AccessKey RPM 使用，凭据为 0） |
+| `rejected` | int64 | 窗口内被 AccessKey RPM 限流器拒绝的请求数（凭据统计恒为 0；不含费用额度、并发等其他拒绝） |
 | `points` | array | 按 `bucket_start_ms` 升序的分钟点：`{ "bucket_start_ms": int64, "peak_rpm": int64, "requests": int64, "rejected": int64 }`；无数据为 `[]` |
 
 查询范围受请求日志保留期截断：起始分钟不早于 `now - request_log_retention_days*24h`，并对齐到分钟边界；当前进程 RPM 快照优先覆盖持久化同分钟数据（取最大值防重复）。
@@ -3096,7 +3096,7 @@ curl -sS "http://127.0.0.1:3001/api/modern/groups/7/credentials/42/rpm" \
 | `current` | object，可选 | 当前滑动 60 秒 `{requests,rejected}`；仅在存在峰值记录时出现 |
 | `peak_rpm` | int64，可选 | 窗口峰值；无记录省略 |
 | `requests` | int64 | 窗口内请求总数 |
-| `rejected` | int64 | 窗口内因 RPM/配额等被拒绝的请求数 |
+| `rejected` | int64 | 窗口内被 AccessKey RPM 限流器拒绝的请求数；费用额度检查在 RPM 之前执行，额度耗尽直接返回时不会递增此计数，并发限制拒绝等其他失败也不计入 |
 | `points` | array | 分钟点数组，无数据为 `[]` |
 
 该接口统计 `kind=access_key` 的 RPM 分钟统计（`rpm` 存储），保留期与合并规则同上。

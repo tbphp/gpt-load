@@ -393,6 +393,7 @@ async function quotaAdjusted(result: CostRuleAdjustResult): Promise<void> {
   if (!base.value || result.rule.id === undefined) return
   const ruleID = result.rule.id
   const current = base.value
+  const previousLimit = current.cost_limit_rules.find((rule) => rule.id === ruleID)?.limit_usd
   base.value = {
     ...current,
     cost_limit_rules: current.cost_limit_rules.map((rule) =>
@@ -400,10 +401,19 @@ async function quotaAdjusted(result: CostRuleAdjustResult): Promise<void> {
     ),
     cost_limit_status: result.cost_limit_status ?? current.cost_limit_status,
   }
-  draft.value.rules = draft.value.rules.map((rule) =>
-    rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
-  )
-  initial.value = JSON.stringify(draft.value)
+  const draftRule = draft.value.rules.find((rule) => rule.id === ruleID)
+  if (previousLimit !== undefined && draftRule?.limit_usd === previousLimit) {
+    draft.value.rules = draft.value.rules.map((rule) =>
+      rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
+    )
+    if (initial.value) {
+      const baseline = JSON.parse(initial.value) as AccessDraft
+      baseline.rules = baseline.rules.map((rule) =>
+        rule.id === ruleID ? { ...rule, limit_usd: result.rule.limit_usd } : rule,
+      )
+      initial.value = JSON.stringify(baseline)
+    }
+  }
   messages.show({ tone: 'success', text: t('accessKeys.adjustDone') })
   await Promise.allSettled([
     cache.invalidateQueries({ queryKey: accessDetailKey(current.id) }),

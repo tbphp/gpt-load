@@ -1045,7 +1045,7 @@ curl -sS -X POST "https://gpt-load.example.com/api/access-keys/42/cost-limits/re
 - `400 INVALID_JSON` / `413 REQUEST_TOO_LARGE`：严格 JSON/大小限制。
 - 重置仅影响选中规则；其他规则的修订号、已用金额与窗口保持不变。
 - 重置后旧修订以及在途请求携带的旧 ticket 不会计入新状态；下一次准入前 `periodic` 为 `inactive`（状态快照中 `used_usd: "0"`、无窗口时间）。
-- 重复调用会再次递增修订号并再次重置（即使金额已为 0）；如需防重，客户端应自行保证只调用一次，或改用带幂等键的调整接口。
+- 重复调用会再次递增修订号并再次重置（即使金额已为 0）；重置不是幂等操作，如需防重，客户端应自行保证只调用一次。费用额度调整接口（`POST .../cost-limits/adjust`）只修改额度、不清除已用量，不能替代重置。
 
 ---
 

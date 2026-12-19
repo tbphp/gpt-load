@@ -189,7 +189,7 @@ AccessKey 过滤器（`Filters.Groups` / `Filters.Protocols` / `Filters.Models`�
 
 - **流式识别**：请求体 `stream: true`（OpenAI/Anthropic/Mistral 等）、Gemini `:streamGenerateContent`、Responses `GET` 的 `stream=true` 查询、AudioSpeech `stream=true` 或 `stream_format:"sse"`、Responses WebSocket 每轮固定流式。流式请求走 `ForwardStream`。
 - **提交边界与重试**：响应头在首个可提交内容/终态到达前处于“未提交”状态；在未提交阶段发生的可重试传输/上游错误可换候选重试。一旦向客户端提交（写出首字节/事件），后续失败不会切换候选，而是以流终止或协议错误事件结束。部分协议要求终态事件；流完整性由协议 dialect 校验。
-- **SSE 透传与处理**：原生/转换后的流以 `text/event-stream`（或各协议规定格式）转发，SSE 事件的 `data:` JSON 可能被解析用于用量、脱敏还原、模型别名改写与错误分类；`data: <json>` 帧格式保持不变或按协议转换。上游流式响应的 `Content-Encoding` 必须为 identity，否则视为 `upstream_protocol_error`；下游流式响应也使用 identity 表示。
+- **SSE 透传与处理**：原生/转换后的流以 `text/event-stream`（或各协议规定格式）转发，SSE 事件的 `data:` JSON 可能被解析用于用量、脱敏还原、模型别名改写与错误分类；`data: <json>` 帧格式保持不变或按协议转换。OpenAI 兼容流可能以非 JSON 的终止帧 `data: [DONE]` 结束，客户端应先识别 `[DONE]` 再解析其他 `data:` 帧的 JSON。上游流式响应的 `Content-Encoding` 必须为 identity，否则视为 `upstream_protocol_error`；下游流式响应也使用 identity 表示。
 - **请求/响应脱敏**：配置了请求脱敏规则时，外发请求体/文本/多部分 prompt 会被脱敏（可能使用不可逆或可还原占位符）；可还原占位符在响应中尝试恢复。请求脱敏失败 → `400 request_redaction_failed`；响应无法安全恢复/校验 → `502 response_redaction_failed`（流式可能中途终止）。
 - **上游错误转换**：
   - 原生路由（`native`）的上游 HTTP 非 2xx 响应：若上游返回了错误体，则按原生错误体转发（经过凭据擦除、模型别名改写、头部清理与安全表示处理），协议结构仍由上游原生协议决定；若错误体为空，则按客户端协议生成原生错误信封。
@@ -399,7 +399,7 @@ AccessKey 过滤器（`Filters.Groups` / `Filters.Protocols` / `Filters.Models`�
 
 覆盖路由：`data.usage`（`GET /v1/user/balance`）、`data.usage.unversioned`（`GET /user/balance`）。
 
-- **方法与路径**：仅 `GET`。两条路径语义相同；`/user/balance` 不在 `/v1` 命名空间，因此不应用 `/v1`/`/v1beta` 的 CORS/响应头规则中间件。
+- **方法与路径**：仅 `GET`。两条路径语义相同；`/user/balance` 不在 `/v1` 命名空间，因此不应用 `/v1`/`/v1beta` 的 CORS/响应头规则中间件；`/v1/user/balance` 属于 `/v1/`，会应用该中间件（若响应头规则删除或覆盖 `Cache-Control`，会覆盖下方设置的 `no-store`）。
 - **协议/路由行为**：解析为 `endpointUsage`，在 `Handle` 中**先于**请求 ID、费用额度、RPM、模型列表/转发分支处理；仅获取请求级并发名额后调用 `handleUsage`。成功头 `Cache-Control: no-store`。响应不套控制面 `{code,message,data}` 包裹，直接返回余额 DTO。
 - **鉴权**：统一 AccessKey 鉴权（2.1），必需。
 - **参数解析**：无请求体、无业务查询参数/头要求（`key` 查询密钥仍会被提取并剥离）；来源 IP CIDR/过期在鉴权中校验。响应字段：
@@ -427,7 +427,7 @@ curl -sS "$BASE_URL/v1/user/balance" \
 - **错误与注意事项**：
   - 401 `invalid_access_key`；429 `concurrency_limit_exceeded`（请求级并发）；503 `configuration_changed`、503 `usage_unavailable`。
   - 不做费用额度 `Check`/`Admit`/`Complete`，不检查 RPM，不生成 `X-GPTLoad-Request-ID`；`X-GPTLoad-Group`/`X-GPTLoad-Attempts` 保持初始化值。
-  - `Cache-Control: no-store` 在查询前设置，错误响应同样保留。
+  - `Cache-Control: no-store` 在查询前设置，错误响应同样保留；但当管理员配置的响应头规则删除或覆盖 `Cache-Control` 时，`/v1/user/balance` 上的该头会被中间件改写（见 2.6）。
 
 ### 3.2 OpenAI Chat Completions
 
@@ -472,7 +472,7 @@ curl -sS "$BASE_URL/v1/chat/completions" \
 }
 ```
 
-流式请求（`stream:true`）返回 `text/event-stream`；每个 `data:` 帧为一个合法 JSON chunk，例如：
+流式请求（`stream:true`）返回 `text/event-stream`；除流结束时的终止标记 `data: [DONE]` 外，每个 `data:` 帧为一个合法 JSON chunk（客户端必须先识别 `[DONE]` 再解析其他帧），例如：
 
 ```json
 {
