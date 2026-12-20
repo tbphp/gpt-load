@@ -4,6 +4,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 )
 
 const (
+	DefaultRequestBodyLimitMiB     = 128
 	defaultHost                    = "127.0.0.1"
 	defaultPort                    = 3001
 	defaultDataDir                 = "./data"
@@ -37,6 +39,7 @@ type ServerConfig struct {
 	GracefulShutdownTimeout int
 	ReadTimeout             int
 	IdleTimeout             int
+	RequestBodyLimitBytes   int64
 }
 
 // LogConfig contains process-wide logger settings.
@@ -182,6 +185,13 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	requestBodyLimitMiB, err := parsePositiveInt("REQUEST_BODY_LIMIT_MIB", DefaultRequestBodyLimitMiB)
+	if err != nil {
+		return nil, err
+	}
+	if requestBodyLimitMiB > math.MaxInt>>20 {
+		return nil, fmt.Errorf("REQUEST_BODY_LIMIT_MIB must not exceed %d", math.MaxInt>>20)
+	}
 	databaseMaxOpenConnections, err := parsePositiveInt(
 		"DATABASE_MAX_OPEN_CONNECTIONS",
 		defaultDatabaseMaxOpenConns,
@@ -285,6 +295,7 @@ func Load() (*Config, error) {
 			GracefulShutdownTimeout: shutdownTimeout,
 			ReadTimeout:             readTimeout,
 			IdleTimeout:             idleTimeout,
+			RequestBodyLimitBytes:   int64(requestBodyLimitMiB) << 20,
 		},
 		DataDir:          dataDir,
 		DatabaseDSN:      databaseDSN,

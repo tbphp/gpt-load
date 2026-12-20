@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/dig"
 	"gorm.io/gorm"
 
 	"gpt-load/internal/accessquota"
@@ -28,6 +29,7 @@ import (
 	"gpt-load/internal/platform/encryption"
 	"gpt-load/internal/platform/httpclient"
 	"gpt-load/internal/platform/i18n"
+	"gpt-load/internal/platform/memlimit"
 	"gpt-load/internal/platform/redact"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/ratelimit"
@@ -77,6 +79,28 @@ func TestSystemOutboundProxyProviderUsesEnvironmentAndLatestGlobalSnapshot(t *te
 	if got := provider(); got.Config.Mode != outboundproxy.ModeDirect ||
 		got.Source != outboundproxy.SourceGlobal {
 		t.Fatalf("direct global proxy = %#v", got)
+	}
+}
+
+func TestBuildContainerAppliesRequestBodyLimit(t *testing.T) {
+	t.Setenv("AUTH_KEY", "test-auth-key")
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("DATABASE_DSN", ":memory:")
+	t.Setenv("ENCRYPTION_KEY", "test-master-key-long")
+	t.Setenv("REQUEST_BODY_LIMIT_MIB", "1024")
+
+	dependencies, err := BuildContainer(func(c *dig.Container) error {
+		return c.Decorate(func() memlimit.Memory { return memlimit.Memory{Total: 16 << 30} })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dependencies.Invoke(func(handler *gateway.Handler) {
+		if got := handler.RequestBodyLimit(); got != 1<<30 {
+			t.Fatalf("RequestBodyLimit() = %d, want 1 GiB", got)
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

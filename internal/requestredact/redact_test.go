@@ -22,6 +22,30 @@ func TestRedactionPreservesOpaqueBlocksAndSignedText(t *testing.T) {
 	}
 }
 
+func TestRedactionBodyLimitIsRequestScoped(t *testing.T) {
+	rules, err := Compile([]Rule{{Pattern: "private", Replacement: "[masked]"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"input":"private"}`)
+	want := `{"input":"[masked]"}`
+	small := rules.WithBodyLimit(len(want) - 1)
+	if _, err := small.Apply(body); !errors.Is(err, ErrContent) {
+		t.Fatalf("oversized JSON after redaction: %v", err)
+	}
+	if _, err := rules.WithBodyLimit(7).Text("private"); !errors.Is(err, ErrContent) {
+		t.Fatalf("oversized text after redaction: %v", err)
+	}
+	for _, c := range []*Compiled{rules, rules.WithBodyLimit(len(want))} {
+		if got, err := c.Apply(body); err != nil || string(got) != want {
+			t.Fatalf("redacted body = %q, err = %v", got, err)
+		}
+	}
+	if _, err := small.Apply(body); !errors.Is(err, ErrContent) {
+		t.Fatalf("another request changed the limit: %v", err)
+	}
+}
+
 func TestRedactionValidationAndLiteralReplacement(t *testing.T) {
 	if _, err := Compile([]Rule{{Pattern: "[", Replacement: ""}}); err == nil {
 		t.Fatal("invalid regex accepted")

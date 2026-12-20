@@ -34,6 +34,9 @@ func TestLoadUsesDefaultConfiguration(t *testing.T) {
 	if cfg.Server.IdleTimeout != 120 {
 		t.Fatalf("IdleTimeout = %d, want 120", cfg.Server.IdleTimeout)
 	}
+	if cfg.Server.RequestBodyLimitBytes != 128<<20 {
+		t.Fatalf("RequestBodyLimitBytes = %d, want 128 MiB", cfg.Server.RequestBodyLimitBytes)
+	}
 	if cfg.DataDir != "./data" {
 		t.Fatalf("DataDir = %q, want ./data", cfg.DataDir)
 	}
@@ -449,6 +452,10 @@ func TestLoadRejectsInvalidRequiredAndNumericValues(t *testing.T) {
 		{name: "invalid shutdown timeout", env: map[string]string{"AUTH_KEY": "x", "GRACEFUL_SHUTDOWN_TIMEOUT": "0"}},
 		{name: "invalid read timeout", env: map[string]string{"AUTH_KEY": "x", "READ_TIMEOUT": "0"}},
 		{name: "invalid idle timeout", env: map[string]string{"AUTH_KEY": "x", "IDLE_TIMEOUT": "nope"}},
+		{name: "zero request body limit", env: map[string]string{"REQUEST_BODY_LIMIT_MIB": "0"}},
+		{name: "negative request body limit", env: map[string]string{"REQUEST_BODY_LIMIT_MIB": "-1"}},
+		{name: "invalid request body limit", env: map[string]string{"REQUEST_BODY_LIMIT_MIB": "1GiB"}},
+		{name: "request body byte overflow", env: map[string]string{"REQUEST_BODY_LIMIT_MIB": "8796093022208"}},
 		{name: "invalid database max open connections", env: map[string]string{"AUTH_KEY": "x", "DATABASE_MAX_OPEN_CONNECTIONS": "0"}},
 		{name: "invalid database max idle connections", env: map[string]string{"AUTH_KEY": "x", "DATABASE_MAX_IDLE_CONNECTIONS": "nope"}},
 		{name: "database max idle connections exceed max open", env: map[string]string{
@@ -519,7 +526,7 @@ func clearEnvironment(t *testing.T) {
 	for _, key := range []string{
 		"HOST", "PORT", "DATA_DIR", "DATABASE_DSN", "ENCRYPTION_KEY", "AUTH_KEY",
 		"LOG_LEVEL", "LOG_FORMAT", "GRACEFUL_SHUTDOWN_TIMEOUT",
-		"READ_TIMEOUT", "IDLE_TIMEOUT", "MODELS_DEV_AUTO_SYNC_ENABLED",
+		"READ_TIMEOUT", "IDLE_TIMEOUT", "REQUEST_BODY_LIMIT_MIB", "MODELS_DEV_AUTO_SYNC_ENABLED",
 		"DATABASE_MAX_OPEN_CONNECTIONS", "DATABASE_MAX_IDLE_CONNECTIONS",
 		"CODEX_LIVE_PUBLIC_IP", "CODEX_LIVE_UDP_PORT_MIN", "CODEX_LIVE_UDP_PORT_MAX",
 		"CODEX_LIVE_MAX_SESSIONS", "CODEX_LIVE_ICE_SERVERS",

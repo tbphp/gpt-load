@@ -22,7 +22,6 @@ const SettingKey = "request_redaction"
 const MaxRules = 64
 const ModeReplace = "replace"
 const ModeEncrypt = "encrypt"
-const maxTextBytes = 128 << 20
 const maxDocumentPatches = 65536
 
 var ErrContent = errors.New("request content cannot be redacted")
@@ -40,8 +39,26 @@ type Issue struct {
 }
 
 type Compiled struct {
-	rules    []Rule
-	patterns []*regexp.Regexp
+	rules     []Rule
+	patterns  []*regexp.Regexp
+	bodyLimit int
+}
+
+// WithBodyLimit 为本次请求复用已编译的规则，不修改共享快照。
+func (c *Compiled) WithBodyLimit(limit int) *Compiled {
+	var scoped Compiled
+	if c != nil {
+		scoped = *c
+	}
+	scoped.bodyLimit = limit
+	return &scoped
+}
+
+func (c *Compiled) maxTextBytes() int {
+	if c.bodyLimit > 0 {
+		return c.bodyLimit
+	}
+	return 128 << 20
 }
 
 // TokenCipher is the request-side behavior needed from the authenticated
@@ -318,7 +335,8 @@ func (c *Compiled) rewriteText(value string, cipher TokenCipher, protected []tok
 		}
 		finalBytes += int64(replacementBytes) - int64(span.end-span.start)
 	}
-	if finalBytes > maxTextBytes || finalBytes < 0 {
+	maxTextBytes := c.maxTextBytes()
+	if finalBytes > int64(maxTextBytes) || finalBytes < 0 {
 		return "", ErrContent
 	}
 	var out strings.Builder
@@ -693,6 +711,7 @@ func (c *Compiled) apply(body []byte, data, decisions bool, depth int, patchCoun
 	}
 	// 签名内容的补丁不一定按正文顺序产生；排序后重叠仍会被拒绝。
 	sort.SliceStable(patches, func(i, j int) bool { return patches[i].start < patches[j].start })
+	maxTextBytes := c.maxTextBytes()
 	var out bytes.Buffer
 	pos := 0
 	for _, p := range patches {
