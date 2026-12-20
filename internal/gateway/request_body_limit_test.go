@@ -20,9 +20,10 @@ import (
 
 func TestRequestBodyLimitFor(t *testing.T) {
 	tests := []struct {
-		name   string
-		memory memlimit.Memory
-		want   int64
+		name    string
+		memory  memlimit.Memory
+		ceiling int64
+		want    int64
 	}{
 		{name: "undetectable memory keeps the ceiling", memory: memlimit.Memory{}, want: 128 << 20},
 		{name: "small cgroup limit uses the floor", memory: memlimit.Memory{CgroupLimit: 128 << 20, Total: 16 << 30}, want: 16 << 20},
@@ -31,11 +32,14 @@ func TestRequestBodyLimitFor(t *testing.T) {
 		{name: "1.75GiB cgroup limit reaches the ceiling", memory: memlimit.Memory{CgroupLimit: 1792 << 20, Total: 16 << 30}, want: 128 << 20},
 		{name: "host memory without a cgroup limit", memory: memlimit.Memory{Total: 1 << 30}, want: 76695844},
 		{name: "large host keeps the ceiling", memory: memlimit.Memory{Total: 64 << 30}, want: 128 << 20},
+		{name: "raised ceiling without memory detection", ceiling: 1 << 30, want: 1 << 30},
+		{name: "raised ceiling still respects cgroup", memory: memlimit.Memory{CgroupLimit: 1 << 30, Total: 16 << 30}, ceiling: 1 << 30, want: 76695844},
+		{name: "explicit ceiling below automatic floor", memory: memlimit.Memory{Total: 16 << 30}, ceiling: 1 << 20, want: 1 << 20},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := requestBodyLimitFor(tt.memory); got != tt.want {
-				t.Fatalf("requestBodyLimitFor(%+v) = %d; want %d", tt.memory, got, tt.want)
+			if got := requestBodyLimitFor(tt.memory, tt.ceiling); got != tt.want {
+				t.Fatalf("requestBodyLimitFor(%+v, %d) = %d; want %d", tt.memory, tt.ceiling, got, tt.want)
 			}
 		})
 	}
@@ -46,7 +50,7 @@ func TestHandlerRequestBodyLimitConfiguration(t *testing.T) {
 	if got := handler.RequestBodyLimit(); got != maxRequestBodyBytes {
 		t.Fatalf("unconfigured RequestBodyLimit() = %d; want %d", got, maxRequestBodyBytes)
 	}
-	handler.ConfigureRequestBodyLimit(memlimit.Memory{CgroupLimit: 512 << 20, Total: 16 << 30})
+	handler.ConfigureRequestBodyLimit(memlimit.Memory{CgroupLimit: 512 << 20, Total: 16 << 30}, maxRequestBodyBytes)
 	if got := handler.RequestBodyLimit(); got != 38347922 {
 		t.Fatalf("configured RequestBodyLimit() = %d; want %d", got, 38347922)
 	}
@@ -70,7 +74,7 @@ func newRequestBodyLimitTestRuntime(t *testing.T, limit int64) (*Handler, *gin.E
 		Body: []byte(`{"ok":true}`), RequestWritten: true,
 	}}}
 	handler, _, _ := newHandlerForTest(t, forwarder, "sk-upstream")
-	handler.requestBodyLimit = limit
+	handler.ConfigureRequestBodyLimit(memlimit.Memory{}, limit)
 	engine := gin.New()
 	bindGatewayRoutesForTest(t, engine, handler)
 	return handler, engine, forwarder
