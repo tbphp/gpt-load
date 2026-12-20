@@ -70,12 +70,16 @@ func finishConvertedPreparation(spec execution.AttemptSpec, providerKind channel
 	}
 	preserved := true
 	switch providerKind {
-	case channel.ProviderGemini, channel.ProviderAWSBedrock:
-		// 这些现有转换器只能把中途系统指令前移或变成用户文本。
+	case channel.ProviderGemini:
+		// Gemini 没有中途系统角色：转换器把中途指令以 <system-reminder> 用户轮次留在原位，按可接受的降级放行。
+	case channel.ProviderAWSBedrock:
+		// Bedrock 的转换结果尚未核对，暂不放行。
 		preserved = false
 	case channel.ProviderGoogleVertex:
-		// Vertex 的非 Claude/Gemini 模型使用 OpenAI wire，可以原位保留系统消息。
-		preserved = vertexChat
+		// Vertex 的非 Claude/Gemini 模型使用 OpenAI wire，可以原位保留系统消息；
+		// 走 Gemini 转换器的模型与 Gemini 渠道一致，中途指令以 <system-reminder> 用户轮次留在原位。
+		// Claude 模型的转换结果尚未核对，暂不放行。
+		preserved = vertexChat || vertexUsesGeminiResponses(spec.UpstreamModel)
 	case channel.ProviderAnthropic:
 		// 仅对此输入形状复用 SDK 的 ModelCaps 和实际位置规则，避免复制模型表或近似工具分组。
 		ctx := schemas.NewBifrostContext(context.Background(), schemas.NoDeadline)
