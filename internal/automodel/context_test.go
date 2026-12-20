@@ -33,6 +33,15 @@ func TestExtractLatestTaskAcrossProtocols(t *testing.T) {
 	}
 }
 
+func TestExtractAnthropicImageToolResultIsToolContinuation(t *testing.T) {
+	body := `{"messages":[{"role":"user","content":"take a screenshot and fix the layout"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"screenshot","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]}]}]}`
+	state, reason := Extract(protocol.Anthropic, []byte(body))
+	if reason != "" || state.ExecutionPhase != ExecutionPhaseToolContinuation ||
+		state.CurrentTask != "take a screenshot and fix the layout" || !state.InputFeatures.HasNonTextContent {
+		t.Fatalf("state=%#v reason=%q", state, reason)
+	}
+}
+
 func TestExtractDistinguishesUserTasksFromToolContinuations(t *testing.T) {
 	for _, test := range []struct {
 		name        string
