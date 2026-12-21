@@ -49,6 +49,7 @@ export const zhCN = {
   invalidURL: '请输入合法的 HTTP 或 HTTPS 测试地址',
   select: '选择代理',
   selectHelp: '搜索已启用的代理',
+  addToPool: '添加到代理池',
   manage: '管理代理',
   keepAddress: '留空保留现有地址和认证信息',
   addressHelp: '支持 http://、https://、socks5:// 和 socks5h://，可包含用户名与密码。',
@@ -132,6 +133,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   invalidURL: 'Enter a valid HTTP or HTTPS test URL',
   select: 'Select proxy',
   selectHelp: 'Search enabled proxies',
+  addToPool: 'Add to pool',
   manage: 'Manage proxies',
   keepAddress: 'Leave blank to keep the current address and credentials',
   addressHelp:
@@ -222,6 +224,7 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   invalidURL: '有効な HTTP または HTTPS URL を入力してください',
   select: 'プロキシ選択',
   selectHelp: '有効なプロキシを検索',
+  addToPool: 'プールに追加',
   manage: 'プロキシ管理',
   keepAddress: '空欄で現在のアドレスと認証情報を維持',
   addressHelp:

@@ -26,6 +26,7 @@ const proxyViewFields = [
   'display_url',
   'has_auth',
   'proxy_id',
+  'proxy_ids',
   'proxy_name',
   'reference_state',
 ] as const
@@ -46,6 +47,14 @@ export function projectProxyView(value: unknown): ProxyViewDto {
       record.proxy_id < 1)
   )
     throw new InvalidResponseError()
+  if (
+    record.proxy_ids !== undefined &&
+    (!Array.isArray(record.proxy_ids) ||
+      record.proxy_ids.some(
+        (value) => typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1,
+      ))
+  )
+    throw new InvalidResponseError()
 
   if ((effectiveMode === 'custom') !== (displayURL !== undefined) || (hasAuth && !displayURL)) {
     throw new InvalidResponseError()
@@ -58,6 +67,7 @@ export function projectProxyView(value: unknown): ProxyViewDto {
     ...(displayURL === undefined ? {} : { display_url: displayURL }),
     has_auth: hasAuth,
     proxy_id: record.proxy_id === undefined ? undefined : Number(record.proxy_id),
+    proxy_ids: record.proxy_ids === undefined ? undefined : record.proxy_ids.map(Number),
     proxy_name: record.proxy_name === undefined ? undefined : projectString(record.proxy_name),
     reference_state:
       record.reference_state === undefined ? undefined : projectString(record.reference_state),

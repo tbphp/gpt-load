@@ -71,6 +71,23 @@ func TestNormalizeSOCKS5H(t *testing.T) {
 	got, err := Normalize(Config{Mode: ModeCustom, URL: "SOCKS5H://user:password@proxy.example:1080/"})
 	if err != nil || got.URL != "socks5://user:password@proxy.example:1080" {
 		t.Fatalf("unexpected SOCKS5H normalization: %v", err)
+ 	}
+}
+
+func TestProxyPoolNormalizationAndRoundRobin(t *testing.T) {
+	config, err := Normalize(Config{Mode: ModeCustom, ProxyIDs: []uint{3, 2, 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(config.ProxyIDs) != 2 || config.ProxyIDs[0] != 3 || config.ProxyIDs[1] != 2 || config.Strategy != StrategyRoundRobin {
+		t.Fatalf("normalized pool = %#v", config)
+	}
+	selector := NewSelector([]Effective{{Config: Config{Mode: ModeCustom, URL: "http://one.example"}}, {Config: Config{Mode: ModeCustom, URL: "http://two.example"}}})
+	for _, want := range []string{"http://one.example", "http://two.example", "http://one.example"} {
+		got, ok := selector.Next()
+		if !ok || got.Config.URL != want {
+			t.Fatalf("Next() = %#v, %v; want %s", got, ok, want)
+		}
 	}
 }
 
@@ -195,7 +212,8 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Decode() error = %v", err)
 	}
-	if got != want {
+	if got.Mode != want.Mode || got.URL != want.URL || got.ProxyID != want.ProxyID ||
+		len(got.ProxyIDs) != len(want.ProxyIDs) || got.Strategy != want.Strategy {
 		t.Fatalf("Decode() = %#v, want %#v", got, want)
 	}
 }

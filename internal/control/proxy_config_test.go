@@ -137,6 +137,40 @@ func TestGroupAndCredentialProxyUseFinalPrecedenceAndEncryptedStorage(t *testing
 	}
 }
 
+func TestGroupSettingsLoadsManagedProxyPoolView(t *testing.T) {
+	t.Parallel()
+	fixture := newServiceFixture(t)
+	groupID := createGroupWithCredentials(t, fixture, "sk-proxy-pool-view-test")
+	first, err := fixture.service.SaveProxy(t.Context(), 0, ProxySaveRequest{Name: "first", URL: "http://first-proxy.example:8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := fixture.service.SaveProxy(t.Context(), 0, ProxySaveRequest{Name: "second", URL: "http://second-proxy.example:8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := outboundproxy.Config{Mode: outboundproxy.ModeCustom, ProxyIDs: []uint{first.ID, second.ID}, Strategy: outboundproxy.StrategyRoundRobin}
+	updated, err := fixture.service.UpdateGroupSettings(t.Context(), groupID, GroupSettingsUpdateRequest{
+		Proxy: optionalField[outboundproxy.Config]{Set: true, Value: pool},
+	})
+	if err != nil {
+		t.Fatalf("save group proxy pool: %v", err)
+	}
+	if len(updated.Proxy.ProxyIDs) != 2 || updated.Proxy.ProxyIDs[0] != first.ID || updated.Proxy.ProxyIDs[1] != second.ID {
+		t.Fatalf("saved pool view = %#v", updated.Proxy)
+	}
+	loaded, err := fixture.service.GetGroupSettings(t.Context(), groupID)
+	if err != nil {
+		t.Fatalf("load group settings with proxy pool: %v", err)
+	}
+	if loaded.Proxy.ConfiguredMode != outboundproxy.ModeCustom || len(loaded.Proxy.ProxyIDs) != 2 ||
+		loaded.Proxy.ProxyIDs[0] != first.ID || loaded.Proxy.ProxyIDs[1] != second.ID ||
+		loaded.Proxy.ProxyName != "first" || loaded.Proxy.ReferenceState != "enabled" ||
+		loaded.Proxy.DisplayURL != "http://first-proxy.example:8080" {
+		t.Fatalf("loaded pool view = %#v", loaded.Proxy)
+	}
+}
+
 func TestCredentialProxyUpdateRetiresRuntimeAfterCommittedRegistryRecovery(t *testing.T) {
 	t.Parallel()
 	fixture := newServiceFixture(t)

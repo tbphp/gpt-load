@@ -13,6 +13,7 @@ func resolveAttemptProxy(
 	encryptionService encryption.Service,
 	groupProxy outboundproxy.Effective,
 	ref state.CredentialRef,
+	selectors ...*outboundproxy.Selector,
 ) (outboundproxy.Effective, string, error) {
 	if encryptionService == nil {
 		return outboundproxy.Effective{}, "", fmt.Errorf("proxy encryption service is unavailable")
@@ -24,6 +25,10 @@ func resolveAttemptProxy(
 	if ref.EncryptedProxy == "" {
 		if ref.ProxyFingerprint != "" {
 			return outboundproxy.Effective{}, "", fmt.Errorf("credential proxy identity is invalid")
+		}
+		if len(selectors) > 0 && selectors[0] != nil && selectors[0].Len() > 0 {
+			selected, _ := selectors[0].Next()
+			groupProxy = selected
 		}
 		fingerprint, err := effectiveProxyFingerprint(encryptionService, groupProxy)
 		return groupProxy, fingerprint, err

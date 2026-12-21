@@ -93,22 +93,28 @@ func (s *Service) proxyReferences(ctx context.Context, db *gorm.DB, labels ...bo
 		if err != nil {
 			return err
 		}
-		if config == nil || config.ProxyID == 0 {
+		if config == nil || (config.ProxyID == 0 && len(config.ProxyIDs) == 0) {
 			return nil
 		}
-		value := result[config.ProxyID]
-		if value.Groups == nil {
-			value.Groups = []ProxyReference{}
-			value.Credentials = []ProxyReference{}
+		ids := append([]uint(nil), config.ProxyIDs...)
+		if config.ProxyID != 0 {
+			ids = append(ids, config.ProxyID)
 		}
-		if global {
-			value.Global = true
-		} else if reference.CredentialID != 0 {
-			value.Credentials = append(value.Credentials, reference)
-		} else {
-			value.Groups = append(value.Groups, reference)
+		for _, proxyID := range ids {
+			value := result[proxyID]
+			if value.Groups == nil {
+				value.Groups = []ProxyReference{}
+				value.Credentials = []ProxyReference{}
+			}
+			if global {
+				value.Global = true
+			} else if reference.CredentialID != 0 {
+				value.Credentials = append(value.Credentials, reference)
+			} else {
+				value.Groups = append(value.Groups, reference)
+			}
+			result[proxyID] = value
 		}
-		result[config.ProxyID] = value
 		return nil
 	}
 	var settings []models.SystemSetting

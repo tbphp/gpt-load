@@ -757,7 +757,18 @@ func mapSystemAndGroups(
 			if err != nil {
 				return state.CompileInput{}, fmt.Errorf("decode global proxy config: %w", err)
 			}
-			input.GlobalProxy = proxyCatalog.Resolve(config)
+			if config != nil && len(config.ProxyIDs) > 0 {
+				resolved := proxyCatalog.Resolve(config)
+				if resolved != nil {
+					for _, id := range resolved.ProxyIDs {
+						if endpoint, ok := proxyCatalog.ResolveEndpoint(id); ok {
+							input.GlobalProxyPool = append(input.GlobalProxyPool, endpoint)
+						}
+					}
+				}
+			} else {
+				input.GlobalProxy = proxyCatalog.Resolve(config)
+			}
 			continue
 		}
 		if isIgnoredSystemSetting(row.Key) {
@@ -811,7 +822,19 @@ func mapSystemAndGroups(
 			if err != nil {
 				return state.CompileInput{}, fmt.Errorf("decode group %d proxy config: %w", row.ID, err)
 			}
-			group.Proxy = proxyCatalog.Resolve(proxy)
+			if proxy != nil && len(proxy.ProxyIDs) > 0 {
+				group.ProxyPoolConfigured = true
+				resolved := proxyCatalog.Resolve(proxy)
+				if resolved != nil {
+					for _, id := range resolved.ProxyIDs {
+						if endpoint, ok := proxyCatalog.ResolveEndpoint(id); ok {
+							group.ProxyPool = append(group.ProxyPool, endpoint)
+						}
+					}
+				}
+			} else {
+				group.Proxy = proxyCatalog.Resolve(proxy)
+			}
 		}
 		input.Groups = append(input.Groups, group)
 	}

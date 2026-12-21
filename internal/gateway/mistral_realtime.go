@@ -245,7 +245,7 @@ func (handler *Handler) dialMistralRealtimeSelection(ctx context.Context, record
 		value := reasonInvalidProtocolRequest
 		return nil, &value, health.Decision{}
 	}
-	effective, _, err := resolveAttemptProxy(handler.encryption, selection.Group.Proxy, ref)
+	effective, _, err := resolveAttemptProxy(handler.encryption, selection.Group.Proxy, ref, selection.Group.ProxySelector)
 	if err != nil {
 		value := reasonConfigurationChanged
 		return nil, &value, health.Decision{}

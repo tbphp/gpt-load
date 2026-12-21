@@ -41,24 +41,27 @@ type CompileInput struct {
 	AccessKeys           []AccessKeyConfig
 	ClientModelOverrides map[string]catalog.ClientModelOverrides
 	GlobalProxy          *outboundproxy.Config
+	GlobalProxyPool      []outboundproxy.Config
 	EnvironmentProxy     *outboundproxy.Config
 }
 
 type GroupConfig struct {
-	Priority           int32
-	PriceMultiplier    *pricing.PriceMultiplier
-	ID                 uint
-	Name               string
-	ChannelID          channel.ID
-	ConnectionType     string
-	Params             json.RawMessage
-	ValidationProtocol protocol.Protocol
-	ValidationModel    string
-	Models             []ModelConfig
-	Settings           config.Settings
-	WeightManual       *int
-	Enabled            bool
-	Proxy              *outboundproxy.Config
+	Priority            int32
+	PriceMultiplier     *pricing.PriceMultiplier
+	ID                  uint
+	Name                string
+	ChannelID           channel.ID
+	ConnectionType      string
+	Params              json.RawMessage
+	ValidationProtocol  protocol.Protocol
+	ValidationModel     string
+	Models              []ModelConfig
+	Settings            config.Settings
+	WeightManual        *int
+	Enabled             bool
+	Proxy               *outboundproxy.Config
+	ProxyPool           []outboundproxy.Config
+	ProxyPoolConfigured bool
 }
 
 // CredentialConfig contains only non-secret credential metadata required to
@@ -193,6 +196,7 @@ type GroupView struct {
 	EmptyResponseRetry        bool
 	WeightManual              *int
 	Proxy                     outboundproxy.Effective
+	ProxySelector             *outboundproxy.Selector
 	ParameterOverrides        parameteroverride.Rules
 }
 
@@ -358,9 +362,27 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 		if err != nil {
 			return nil, fmt.Errorf("compile group %d settings: %w", group.ID, err)
 		}
-		groupProxy, err := outboundproxy.Resolve(nil, group.Proxy, input.GlobalProxy, input.EnvironmentProxy)
+		groupProxyConfig := group.Proxy
+		// A non-empty group pool is already the fully expanded runtime policy.
+		// Do not resolve any stale managed reference left in the scalar field.
+		if len(group.ProxyPool) > 0 || group.ProxyPoolConfigured {
+			groupProxyConfig = &outboundproxy.Config{Mode: outboundproxy.ModeDirect}
+		}
+		groupProxy, err := outboundproxy.Resolve(nil, groupProxyConfig, input.GlobalProxy, input.EnvironmentProxy)
 		if err != nil {
 			return nil, fmt.Errorf("compile group %d proxy: %w", group.ID, err)
+		}
+		proxyPool := group.ProxyPool
+		if len(proxyPool) == 0 && group.Proxy == nil && !group.ProxyPoolConfigured && len(input.GlobalProxyPool) > 0 {
+			proxyPool = input.GlobalProxyPool
+		}
+		proxyEntries := make([]outboundproxy.Effective, 0, len(proxyPool))
+		for _, proxyConfig := range proxyPool {
+			effective, resolveErr := outboundproxy.Resolve(&proxyConfig, nil, nil, nil)
+			if resolveErr != nil {
+				return nil, fmt.Errorf("compile group %d proxy pool: %w", group.ID, resolveErr)
+			}
+			proxyEntries = append(proxyEntries, effective)
 		}
 		if !group.Enabled {
 			continue
@@ -386,6 +408,7 @@ func Compile(input CompileInput) (*ConfigSnapshot, error) {
 			WeightManual:              cloneWeight(group.WeightManual),
 			ConnectionType:            connection.Normalize(group.ConnectionType),
 			Proxy:                     groupProxy,
+			ProxySelector:             outboundproxy.NewSelector(proxyEntries),
 			ParameterOverrides:        resolved.ParameterOverrides,
 		}
 		params, err := input.ChannelRegistry.ValidateParams(group.ChannelID, group.Params)

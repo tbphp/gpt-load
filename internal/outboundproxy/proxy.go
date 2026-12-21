@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 var ErrInvalidConfig = errors.New("invalid outbound proxy config")
@@ -39,9 +40,36 @@ const (
 // Config is the persisted proxy override. Inherit is represented by an absent
 // persisted value; ModeInherit is retained for control-plane input and views.
 type Config struct {
-	Mode    Mode   `json:"mode"`
-	URL     string `json:"url,omitempty"`
-	ProxyID uint   `json:"proxy_id,omitempty"`
+	Mode     Mode   `json:"mode"`
+	URL      string `json:"url,omitempty"`
+	ProxyID  uint   `json:"proxy_id,omitempty"`
+	ProxyIDs []uint `json:"proxy_ids,omitempty"`
+	Strategy string `json:"strategy,omitempty"`
+}
+
+const StrategyRoundRobin = "round_robin"
+
+// Selector chooses one fixed outbound endpoint per attempt.
+type Selector struct {
+	entries []Effective
+	cursor  atomic.Uint64
+}
+
+func NewSelector(entries []Effective) *Selector {
+	return &Selector{entries: append([]Effective(nil), entries...)}
+}
+func (s *Selector) Next() (Effective, bool) {
+	if s == nil || len(s.entries) == 0 {
+		return Effective{}, false
+	}
+	i := (s.cursor.Add(1) - 1) % uint64(len(s.entries))
+	return s.entries[i], true
+}
+func (s *Selector) Len() int {
+	if s == nil {
+		return 0
+	}
+	return len(s.entries)
 }
 
 type Effective struct {
@@ -56,6 +84,7 @@ type View struct {
 	DisplayURL      string `json:"display_url,omitempty"`
 	HasAuth         bool   `json:"has_auth"`
 	ProxyID         uint   `json:"proxy_id,omitempty"`
+	ProxyIDs        []uint `json:"proxy_ids,omitempty"`
 	ProxyName       string `json:"proxy_name,omitempty"`
 	ReferenceState  string `json:"reference_state,omitempty"`
 }
@@ -72,15 +101,40 @@ func Environment() *Config {
 }
 
 func Normalize(input Config) (Config, error) {
+	ids := append([]uint(nil), input.ProxyIDs...)
+	if len(ids) > 0 {
+		if input.Mode != ModeCustom || input.URL != "" || input.ProxyID != 0 {
+			return Config{}, ErrInvalidConfig
+		}
+		seen := make(map[uint]struct{}, len(ids))
+		out := ids[:0]
+		for _, id := range ids {
+			if id == 0 {
+				return Config{}, ErrInvalidConfig
+			}
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				out = append(out, id)
+			}
+		}
+		strategy := input.Strategy
+		if strategy == "" {
+			strategy = StrategyRoundRobin
+		}
+		if strategy != StrategyRoundRobin {
+			return Config{}, ErrInvalidConfig
+		}
+		return Config{Mode: ModeCustom, ProxyIDs: out, Strategy: strategy}, nil
+	}
 	switch input.Mode {
 	case ModeInherit, ModeDirect:
-		if input.URL != "" || input.ProxyID != 0 {
+		if input.URL != "" || input.ProxyID != 0 || input.Strategy != "" {
 			return Config{}, ErrInvalidConfig
 		}
 		return Config{Mode: input.Mode}, nil
 	case ModeCustom:
 		if input.ProxyID != 0 {
-			if input.URL != "" {
+			if input.URL != "" || input.Strategy != "" {
 				return Config{}, ErrInvalidConfig
 			}
 			return Config{Mode: ModeCustom, ProxyID: input.ProxyID}, nil
@@ -215,7 +269,7 @@ func Resolve(credential, group, global, environment *Config) (Effective, error) 
 			return Effective{Config: *candidate.config, Source: candidate.source}, nil
 		}
 		normalized, err := Normalize(*candidate.config)
-		if err != nil || normalized.ProxyID != 0 {
+		if err != nil || normalized.ProxyID != 0 || len(normalized.ProxyIDs) != 0 {
 			return Effective{}, ErrInvalidConfig
 		}
 		if normalized.Mode == ModeInherit {
@@ -250,6 +304,7 @@ func NormalizeEffective(input Effective) (Effective, error) {
 func NewView(configured *Config, effective Effective) (View, error) {
 	configuredMode := ModeInherit
 	var proxyID uint
+	var proxyIDs []uint
 	if configured != nil {
 		normalized, err := Normalize(*configured)
 		if err != nil {
@@ -257,6 +312,7 @@ func NewView(configured *Config, effective Effective) (View, error) {
 		}
 		configuredMode = normalized.Mode
 		proxyID = normalized.ProxyID
+		proxyIDs = append([]uint(nil), normalized.ProxyIDs...)
 	}
 	display, hasAuth, err := Display(effective.Config)
 	if effective.Config.Mode == ModeEnvironment {
@@ -272,6 +328,7 @@ func NewView(configured *Config, effective Effective) (View, error) {
 		DisplayURL:      display,
 		HasAuth:         hasAuth,
 		ProxyID:         proxyID,
+		ProxyIDs:        proxyIDs,
 	}, nil
 }
 
