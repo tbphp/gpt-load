@@ -35,6 +35,10 @@ require (
 	gorm.io/gorm v1.31.2
 )
 
+// Temporary fork containing the fasthttp response-header buffer fix for
+// OpenAI/DeepSeek-compatible providers. Remove after upstream PR #11535 lands.
+replace github.com/maximhq/bifrost/core => github.com/tempppw01/bifrost/core v1.21.1
+
 require (
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
