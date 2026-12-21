@@ -2699,7 +2699,7 @@ func TestDockerfilePinsBuildAndRuntimeImagesByVersionAndDigest(t *testing.T) {
 	for _, required := range []string{
 		"node:24.18.0-alpine3.24@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd",
 		"pnpm@11.17.0",
-		"golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280",
+		"golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868",
 		"alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
 	} {
 		if !strings.Contains(content, required) {
@@ -2722,7 +2722,7 @@ func TestDockerfileRuntimePinsPatchedAlpinePackages(t *testing.T) {
 	runtimeStage := content[runtimeStart : runtimeStart+1+runtimeEnd]
 
 	// 基础镜像尚未包含的安全修复版本在此显式固定，避免发布前漏洞扫描阻断。
-	upgrade := "apk add --no-cache busybox=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0"
+	upgrade := "apk add --no-cache busybox=1.37.0-r35 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0"
 	upgradeIndex := strings.Index(runtimeStage, upgrade)
 	if upgradeIndex < 0 {
 		t.Fatalf("Dockerfile runtime stage does not pin patched Alpine packages via %q", upgrade)
