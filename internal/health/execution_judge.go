@@ -270,6 +270,7 @@ func candidatePreparationDecision(evidence *execution.ErrorEvidence) (Decision, 
 	switch evidence.Code {
 	case "credential_decrypt_failed",
 		"credential_normalization_failed",
+		"credential_metadata_unavailable",
 		"credential_proxy_prepare_failed":
 		if evidence.ScopeHint != execution.ErrorScopeCredential {
 			return Decision{}, false

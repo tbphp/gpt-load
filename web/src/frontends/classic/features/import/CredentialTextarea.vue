@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialExample } from '@shared/api-key-credential'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -38,7 +39,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const { t } = useI18n()
-const analysis = computed(() => analyzeCredentials(props.modelValue, props.channel?.channel_id))
+const analysis = computed(() => analyzeCredentials(props.modelValue))
 const structured = computed(
   () =>
     props.channel !== null &&
@@ -66,7 +67,7 @@ const placeholder = computed(() => {
     case 'google_vertex':
       return t('import.credentials.placeholders.vertex')
     default:
-      return t('import.credentials.placeholder')
+      return [t('import.credentials.placeholder'), credentialExample].join('\n')
   }
 })
 const fieldSummary = computed(

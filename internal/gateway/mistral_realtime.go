@@ -255,7 +255,19 @@ func (handler *Handler) dialMistralRealtimeSelection(ctx context.Context, record
 		value := reasonConfigurationChanged
 		return nil, &value, health.Decision{}
 	}
-	header := http.Header{"Authorization": {"Bearer " + credential.apiKey}}
+	// 仅应用显式上游规则。WebSocket 协议握手字段由拨号器生成。
+	header := make(http.Header)
+	if err := selection.Group.HeaderRules.ApplyRequest(header, credential.apiKey, credential.meta); err != nil {
+		value := reasonConfigurationChanged
+		return nil, &value, health.Decision{Retry: health.RetryNextCandidate, Effect: health.EffectNone}
+	}
+	sanitizeUpstreamRequestHeaders(header)
+	for name := range header {
+		if strings.HasPrefix(strings.ToLower(name), "sec-websocket-") {
+			delete(header, name)
+		}
+	}
+	header.Set("Authorization", "Bearer "+credential.apiKey)
 	started := recorder.beforeForward()
 	conn, response, dialErr := dialer.DialContext(ctx, endpoint, header)
 	completed := handler.requestNow()

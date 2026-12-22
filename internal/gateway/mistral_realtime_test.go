@@ -16,6 +16,7 @@ import (
 	"gpt-load/internal/channel"
 	"gpt-load/internal/dialect"
 	"gpt-load/internal/health"
+	"gpt-load/internal/platform/config"
 	"gpt-load/internal/state"
 	"gpt-load/internal/testutil/encryptiontest"
 )
@@ -35,7 +36,7 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 		seenPath = r.URL.Path
 		seenModel = r.URL.Query().Get("model")
 		mu.Unlock()
-		if r.Header.Get("Authorization") != "Bearer upstream-key" {
+		if r.Header.Get("Authorization") != "Bearer upstream-key" || r.Header.Get("Harness-Account") != "synthetic-account" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -61,7 +62,8 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 		ChannelRegistry: channel.NewRegistry(),
 		Groups: []state.GroupConfig{{
 			ID: 1, Name: "mistral", ConnectionType: "api_key", ChannelID: channel.Mistral,
-			Params: params, Models: []state.ModelConfig{{ID: upstreamModel, Alias: "public"}}, Enabled: true,
+			Settings: config.Settings{state.SettingHeaderRules: map[string]any{"set": map[string]any{"Harness-Account": "${meta.account}"}}},
+			Params:   params, Models: []state.ModelConfig{{ID: upstreamModel, Alias: "public"}}, Enabled: true,
 		}},
 		Credentials: []state.CredentialConfig{testCredentialConfig(1, 1)},
 		AccessKeys:  []state.AccessKeyConfig{{ID: 1, Name: "client", KeyHash: service.Hash("gl-client"), Status: state.AccessKeyStatusActive}},
@@ -71,7 +73,12 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := state.NewCredentialRegistry()
-	if err := registry.ReplaceCredentials([]state.CredentialEntry{testCredentialEntry(t, service, 1, 1, "upstream-key")}); err != nil {
+	entry := testCredentialEntry(t, service, 1, 1, "upstream-key")
+	entry.EncryptedValue, err = service.Encrypt(`{"api_key":"upstream-key","meta":{"account":"synthetic-account"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.ReplaceCredentials([]state.CredentialEntry{entry}); err != nil {
 		t.Fatal(err)
 	}
 	sink := &recordingRequestLogSink{}

@@ -1,3 +1,4 @@
+import { credentialText, readCredentialFields } from '@shared/api-key-credential'
 import type { ApiClient } from '@shared/http/client'
 import { InvalidResponseError } from '@shared/http/errors'
 import type { ProxyOverride } from './group-create'
@@ -112,12 +113,7 @@ export async function revealCredential(
     }),
   )
   if (integer(data.credential_id, 1) !== id) throw new InvalidResponseError()
-  const fields = Object.fromEntries(
-    Object.entries(record(data.credential)).map(([key, value]) => [key, text(value)]),
-  )
-  const values = Object.values(fields)
-  if (!values.length) throw new InvalidResponseError()
-  return values.length === 1 ? values[0]! : JSON.stringify(fields, null, 2)
+  return credentialText(readCredentialFields(record(data.credential)), 2)
 }
 export async function exportCredential(
   client: ApiClient,

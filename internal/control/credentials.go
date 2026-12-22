@@ -376,30 +376,42 @@ func normalizeRuntimeCredentialAuthState(value models.CredentialAuthState) state
 }
 
 func (s *Service) decodeCredential(group models.Group, row models.Credential) (json.RawMessage, string, error) {
+	if normalizeGroupConnectionType(group.ConnectionType) != models.ConnectionTypeSubscription {
+		validated, err := s.decodeAPIKeyCredential(group, row)
+		if err != nil {
+			return nil, "", err
+		}
+		apiKey, _ := validated.Value("api_key")
+		return validated.CanonicalJSON(), apiKey, nil
+	}
 	plaintext, err := s.encryption.Decrypt(row.Data)
 	if err != nil {
 		return nil, "", fmt.Errorf("decrypt credential %d: %w", row.ID, app_errors.ErrInternalServer)
 	}
-	if normalizeGroupConnectionType(group.ConnectionType) == models.ConnectionTypeSubscription {
-		driver, driverErr := s.subscriptionDriver(channel.ID(group.ChannelID))
-		if driverErr != nil {
-			plaintext = ""
-			return nil, "", fmt.Errorf("resolve subscription credential %d: %w", row.ID, app_errors.ErrInternalServer)
-		}
-		credential, err := driver.Parse([]byte(plaintext))
+	driver, driverErr := s.subscriptionDriver(channel.ID(group.ChannelID))
+	if driverErr != nil {
 		plaintext = ""
-		if err != nil {
-			return nil, "", fmt.Errorf("validate subscription credential %d: %w", row.ID, app_errors.ErrInternalServer)
-		}
-		return credential.Canonical(), credential.Account().Email, nil
+		return nil, "", fmt.Errorf("resolve subscription credential %d: %w", row.ID, app_errors.ErrInternalServer)
+	}
+	credential, err := driver.Parse([]byte(plaintext))
+	plaintext = ""
+	if err != nil {
+		return nil, "", fmt.Errorf("validate subscription credential %d: %w", row.ID, app_errors.ErrInternalServer)
+	}
+	return credential.Canonical(), credential.Account().Email, nil
+}
+
+func (s *Service) decodeAPIKeyCredential(group models.Group, row models.Credential) (channel.Credential, error) {
+	plaintext, err := s.encryption.Decrypt(row.Data)
+	if err != nil {
+		return channel.Credential{}, fmt.Errorf("decrypt credential %d: %w", row.ID, app_errors.ErrInternalServer)
 	}
 	validated, err := normalizeStoredCredential(s.channelRegistry, channel.ID(group.ChannelID), plaintext)
 	plaintext = ""
 	if err != nil {
-		return nil, "", fmt.Errorf("validate credential %d: %w", row.ID, app_errors.ErrInternalServer)
+		return channel.Credential{}, fmt.Errorf("validate credential %d: %w", row.ID, app_errors.ErrInternalServer)
 	}
-	apiKey, _ := validated.Value("api_key")
-	return validated.CanonicalJSON(), apiKey, nil
+	return validated, nil
 }
 
 func (s *Service) mapCredentialCollection(

@@ -32,6 +32,7 @@ const (
 type discoveryCredential struct {
 	snapshot         execution.CredentialSnapshot
 	apiKey           string
+	meta             map[string]string
 	proxy            outboundproxy.Effective
 	proxyFingerprint string
 }
@@ -76,6 +77,10 @@ func (s *Service) executeModelDiscovery(
 	}
 	var sequence uint32
 	for _, credential := range target.credentials {
+		headers, err := applyControlHeaderRules(target.headerRules, credential.apiKey, credential.meta)
+		if err != nil {
+			continue
+		}
 		models := make([]string, 0)
 		rawQuery := modelDiscoveryInitialQuery(clientProtocol)
 		seenCursors := make(map[string]struct{})
@@ -91,7 +96,7 @@ func (s *Service) executeModelDiscovery(
 				RouteMode: execution.RouteMode(routeMode), ClientProtocol: clientProtocol,
 				Operation: execution.OperationListModels, Method: method, Path: path,
 				RawQuery: rawQuery,
-				Header:   applyControlHeaderRules(target.headerRules, credential.apiKey), Body: body,
+				Header:   headers, Body: body,
 				ConfiguredHeaders: target.headerRules.ConfiguredNames(),
 				TargetConfig:      target.resolvedTarget.TargetConfig,
 				Timeouts:          executionTimeouts(target.timeouts),
@@ -156,21 +161,13 @@ func executionTimeouts(value state.TimeoutConfig) execution.AttemptTimeouts {
 	}
 }
 
-func applyControlHeaderRules(rules state.HeaderRules, apiKey string) http.Header {
+func applyControlHeaderRules(rules state.HeaderRules, apiKey string, meta map[string]string) (http.Header, error) {
 	headers := make(http.Header, len(rules.Set))
-	for name, value := range rules.Set {
-		headers.Set(name, strings.ReplaceAll(value, "${API_KEY}", apiKey))
-	}
-	for _, name := range rules.Remove {
-		headers.Del(name)
-	}
-	for name, value := range rules.Default {
-		if strings.TrimSpace(headers.Get(name)) == "" {
-			headers.Set(name, strings.ReplaceAll(value, "${API_KEY}", apiKey))
-		}
+	if err := rules.ApplyRequest(headers, apiKey, meta); err != nil {
+		return nil, err
 	}
 	headers.Set("Accept-Encoding", "identity")
-	return headers
+	return headers, nil
 }
 
 func utilityRequestShape(

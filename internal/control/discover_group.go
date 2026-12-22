@@ -198,6 +198,7 @@ func (s *Service) mapGroupDiscoveryTarget(
 	for _, credentialRow := range rows.credentials {
 		var canonical []byte
 		apiKey := ""
+		var meta map[string]string
 		if connectionType == models.ConnectionTypeSubscription {
 			credential, prepareErr := s.prepareStoredSubscriptionCredential(ctx, rows.group, credentialRow)
 			if prepareErr != nil {
@@ -209,11 +210,13 @@ func (s *Service) mapGroupDiscoveryTarget(
 			}
 			canonical = credential.Canonical()
 		} else {
-			var decodeErr error
-			canonical, apiKey, decodeErr = s.decodeCredential(rows.group, credentialRow)
+			credential, decodeErr := s.decodeAPIKeyCredential(rows.group, credentialRow)
 			if decodeErr != nil {
 				return discoveryTarget{}, decodeErr
 			}
+			canonical = credential.CanonicalJSON()
+			apiKey, _ = credential.Value("api_key")
+			meta = credential.Metadata()
 		}
 		discoveryCredentials = append(discoveryCredentials, discoveryCredential{
 			snapshot: execution.NewCredentialSnapshot(
@@ -222,7 +225,7 @@ func (s *Service) mapGroupDiscoveryTarget(
 				groupCollectionCredentialIdentity(credentialRow.IdentityFingerprint, rows.group),
 				canonical,
 			),
-			apiKey: apiKey,
+			apiKey: apiKey, meta: meta,
 		})
 		network, networkErr := s.credentialNetworkContext(ctx, s.db, rows.group, credentialRow)
 		if networkErr != nil {

@@ -125,9 +125,7 @@ const selectorOptions = computed(() => [
     label: t('import.existing.groupOption', { id: group.id, name: group.name }),
   })),
 ])
-const credentialAnalysis = computed(() =>
-  analyzeCredentials(credentials.value, selectedGroup.value?.channel_id),
-)
+const credentialAnalysis = computed(() => analyzeCredentials(credentials.value))
 const canSubmit = computed(
   () =>
     !payloadLocked.value &&

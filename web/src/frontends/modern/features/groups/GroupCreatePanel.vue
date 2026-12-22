@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialExample } from '@shared/api-key-credential'
 import { useMobileLayout } from '@modern/app/use-mobile-layout'
 import { Eye, EyeOff, ChevronDown } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -161,7 +162,7 @@ function expireReadyStages(): void {
     )
 }
 const count = computed(() =>
-  subscription.value ? currentReadyIDs().length : credentialCount(credentials.value, channel.value),
+  subscription.value ? currentReadyIDs().length : credentialCount(credentials.value),
 )
 const credentialError = computed(() =>
   !count.value
@@ -220,7 +221,7 @@ const credentialPlaceholder = computed(() =>
         null,
         2,
       )
-    : t('groupCreate.credentialsPlaceholder'),
+    : [t('groupCreate.credentialsPlaceholder'), credentialExample].join('\n'),
 )
 const proxyOptions = computed(() => [
   { value: 'inherit', label: t('groupCreate.proxyInherit') },

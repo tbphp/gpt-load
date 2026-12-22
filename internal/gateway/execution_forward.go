@@ -20,6 +20,7 @@ import (
 	"gpt-load/internal/platform/redact"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/rpm"
+	"gpt-load/internal/state"
 	"gpt-load/internal/usage"
 )
 
@@ -205,10 +206,7 @@ func (forwarder *ExecutionForwarder) ForwardStream(
 		input.Group.HeaderRules,
 		input.CredentialSecrets...,
 	)
-	credentialSecrets := append([]string(nil), input.CredentialSecrets...)
-	if input.APIKey != "" {
-		credentialSecrets = append(credentialSecrets, input.APIKey)
-	}
+	credentialSecrets := input.responseSecrets(true)
 	streamBuffer := newSSEEventObservationBuffer(execution.SSEEventLimit(input.ClientProtocol), func(
 		event dialect.StreamEvent,
 		genericProviderError bool,
@@ -800,6 +798,31 @@ func containsStreamErrorMarker(value string, markers ...string) bool {
 	return false
 }
 
+// 日志和错误仍遮盖全部字段。成功正文中的短元数据（如区域编号 "1"）
+// 不能按子串替换，否则会破坏 JSON 数字、协议字段或二进制响应。
+func (input ForwardInput) responseSecrets(success bool) []string {
+	secrets := make([]string, 0, len(input.CredentialSecrets)+1)
+	if input.APIKey != "" {
+		secrets = append(secrets, input.APIKey)
+	}
+	var shortMeta map[string]bool
+	if success && len(input.credentialMeta) > 0 {
+		shortMeta = make(map[string]bool)
+		for _, value := range input.credentialMeta {
+			if len(value) < redact.MinResponseSubstringBytes {
+				shortMeta[value] = true
+			}
+		}
+	}
+	for _, value := range input.CredentialSecrets {
+		if value == input.APIKey || shortMeta[value] {
+			continue
+		}
+		secrets = append(secrets, value)
+	}
+	return secrets
+}
+
 func (forwarder *ExecutionForwarder) prepareBufferedResult(
 	input ForwardInput,
 	result UpstreamResult,
@@ -814,11 +837,9 @@ func (forwarder *ExecutionForwarder) prepareBufferedResult(
 	if representation == nil {
 		representation = &responseProcessor{redactor: redact.New()}
 	}
-	secrets := append([]string(nil), input.CredentialSecrets...)
-	if input.APIKey != "" {
-		secrets = append(secrets, input.APIKey)
-	}
-	if result.StatusCode >= http.StatusOK && result.StatusCode < http.StatusMultipleChoices {
+	success := result.StatusCode >= http.StatusOK && result.StatusCode < http.StatusMultipleChoices
+	secrets := input.responseSecrets(success)
+	if success {
 		policy := classifyResponseBody(input.Request.Method, result.StatusCode)
 		if !policy.readBody {
 			if err := validateStreamContentEncoding(result.Header); err != nil ||
@@ -975,32 +996,29 @@ func executionRepresentationFailure(result UpstreamResult, err error) UpstreamRe
 	}
 }
 
+func (credential normalizedCredential) requestHeaders(source http.Header, rules state.HeaderRules) (http.Header, error) {
+	headers := cloneEndToEndHeaders(source)
+	removeDownstreamCredentials(headers)
+	if err := rules.ApplyRequest(headers, credential.apiKey, credential.meta); err != nil {
+		return nil, err
+	}
+	sanitizeUpstreamRequestHeaders(headers)
+	headers.Set("Accept-Encoding", "identity")
+	return headers, nil
+}
+
 func newExecutionAttemptSpec(input ForwardInput) (execution.AttemptSpec, error) {
 	if input.Request == nil {
 		return execution.AttemptSpec{}, fmt.Errorf("request is required")
 	}
-	headers := cloneEndToEndHeaders(input.Request.Header)
-	removeDownstreamCredentials(headers)
-	for name, value := range input.Group.HeaderRules.Set {
-		headers.Set(name, strings.ReplaceAll(value, "${API_KEY}", input.APIKey))
-	}
-	for _, name := range input.Group.HeaderRules.Remove {
-		headers.Del(name)
-	}
-	for name, value := range input.Group.HeaderRules.Default {
-		hasValue := false
-		for _, existing := range headers.Values(name) {
-			if strings.TrimSpace(existing) != "" {
-				hasValue = true
-				break
-			}
-		}
-		if !hasValue {
-			headers.Set(name, strings.ReplaceAll(value, "${API_KEY}", input.APIKey))
+	headers := input.upstreamHeaders
+	if headers == nil {
+		var err error
+		headers, err = (normalizedCredential{apiKey: input.APIKey, meta: input.credentialMeta}).requestHeaders(input.Request.Header, input.Group.HeaderRules)
+		if err != nil {
+			return execution.AttemptSpec{}, err
 		}
 	}
-	sanitizeUpstreamRequestHeaders(headers)
-	headers.Set("Accept-Encoding", "identity")
 	spec := execution.NewAttemptSpec(execution.AttemptSpec{
 		RequestID:                input.RequestID,
 		AttemptID:                input.AttemptID,

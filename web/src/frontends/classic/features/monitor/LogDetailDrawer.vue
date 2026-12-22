@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialText } from '@shared/api-key-credential'
 import { customErrorRuleLabel } from '@shared/error-rules'
 import { ChevronRight } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -371,8 +372,7 @@ async function resolveCredentialCopyValue(): Promise<string> {
       record.credential_id,
       controller.signal,
     )
-    const values = Object.values(result.credential)
-    return values.length === 1 ? values[0] : JSON.stringify(result.credential)
+    return credentialText(result.credential)
   } finally {
     copyControllers.release(controller)
   }

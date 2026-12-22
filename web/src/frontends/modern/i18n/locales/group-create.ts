@@ -20,7 +20,7 @@ export const zhCN = {
   urlVersionWarning: '版本路径可能不一致，请确认。',
   gatewayURLWarning: '系统会追加协议路径，请确认地址末尾不含 /v1 或 /v1beta。',
   credentials: 'API 密钥',
-  credentialsHelp: '每行一个密钥，最多 5000 条。',
+  credentialsHelp: '每行一个密钥或 JSON 对象，最多 5000 条。meta 可选，字段值使用字符串。',
   credentialsPlaceholder: '粘贴 API 密钥，每行一条',
   structuredHelp: '可粘贴一个完整 JSON 对象，或每行一个 JSON 对象；只填写所用认证方式的字段。',
   credentialCount: '已录入 {count} 条',
@@ -103,7 +103,8 @@ export const enUS: typeof zhCN = {
   gatewayURLWarning:
     'Protocol paths are appended. Check that the URL does not end in /v1 or /v1beta.',
   credentials: 'API keys',
-  credentialsHelp: 'One key per line, up to 5,000 entries.',
+  credentialsHelp:
+    'One key or JSON object per line, up to 5,000 entries. Optional meta fields take string values.',
   credentialsPlaceholder: 'Paste API keys, one per line',
   structuredHelp:
     'Paste a complete JSON object or one JSON object per line. Fill only the fields for your authentication method.',
@@ -194,7 +195,8 @@ export const jaJP: typeof zhCN = {
   gatewayURLWarning:
     'プロトコルパスは自動付加されます。URL の末尾に /v1 や /v1beta がないか確認してください。',
   credentials: 'API キー',
-  credentialsHelp: '1 行に 1 件、最大 5,000 件まで。',
+  credentialsHelp:
+    '1 行にキーまたは JSON オブジェクトを 1 件、最大 5,000 件まで。任意の meta の値は文字列で指定します。',
   credentialsPlaceholder: 'API キーを 1 行に 1 件ずつ貼り付け',
   structuredHelp:
     '完全な JSON オブジェクト、または 1 行に 1 件の JSON を入力してください。使用する認証方式の項目だけを入力します。',

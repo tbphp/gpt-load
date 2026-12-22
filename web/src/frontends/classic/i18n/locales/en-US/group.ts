@@ -213,6 +213,8 @@ export default {
         headers: 'Upstream request header rules',
         danger: 'Danger zone',
       },
+      credentialVariableHint:
+        'Use {variable} in a request header or parameter override string to read meta.account from the selected key. Keys missing a required field are skipped.',
       headers: {
         description:
           'Header rules applied to outgoing upstream requests — set, override, or remove; overriding fully replaces the global rules instead of merging with them.',

@@ -21,6 +21,7 @@ import (
 	"gpt-load/internal/channel"
 	"gpt-load/internal/codexrecovery"
 	"gpt-load/internal/connection"
+	"gpt-load/internal/credentialmeta"
 	"gpt-load/internal/dialect"
 	"gpt-load/internal/execution"
 	"gpt-load/internal/health"
@@ -981,8 +982,8 @@ func (handler *Handler) executeAttempts(
 	var cachedPrepared *preparedRequest
 	loggedOverrideFailures := make(map[uint]struct{})
 	var parameterOverrideFailure *reason
-	prepareRequest := func(selection scheduler.Selection) (prepared preparedRequest) {
-		if cachedPrepared != nil && preparedGroupID == selection.GroupID {
+	prepareRequest := func(selection scheduler.Selection, meta map[string]string) (prepared preparedRequest) {
+		if cachedPrepared != nil && preparedGroupID == selection.GroupID && !selection.Group.ParameterOverrides.UsesMetadata() {
 			return *cachedPrepared
 		}
 		cachedPrepared = nil
@@ -1006,12 +1007,13 @@ func (handler *Handler) executeAttempts(
 		if recorder.autoDecision != nil {
 			routeModel = recorder.autoDecision.Selection.TargetModel
 		}
-		body, applied, err := selection.Group.ParameterOverrides.ApplyWithLimit(
+		body, applied, err := selection.Group.ParameterOverrides.ApplyWithMetadata(
 			selectedDialect.Protocol(),
 			originalMetadata.Operation,
 			routeModel,
 			parsed.Body,
 			handler.RequestBodyLimit(),
+			meta,
 		)
 		if err != nil {
 			prepared.err = err
@@ -1219,7 +1221,55 @@ func (handler *Handler) executeAttempts(
 			continue
 		}
 		recorder.startTiming()
-		prepared := prepareRequest(selection)
+		decryptedCredential, err := handler.encryption.Decrypt(encrypted)
+		if err != nil {
+			encryptedRetry = nil
+			if !recordCandidatePreparationFailure(
+				selection,
+				originalMetadata,
+				true,
+				"credential_decrypt_failed",
+				"Stored credential could not be decrypted.",
+				execution.ErrorScopeCredential,
+			) {
+				break
+			}
+			continue
+		}
+		normalizedCredential, err := normalizeChannelCredential(
+			handler.channels,
+			handler.subscriptions,
+			selection.ChannelID,
+			selection.Group.ConnectionType,
+			decryptedCredential,
+		)
+		if err != nil {
+			encryptedRetry = nil
+			if !recordCandidatePreparationFailure(
+				selection,
+				originalMetadata,
+				true,
+				"credential_normalization_failed",
+				"Stored credential could not be prepared.",
+				execution.ErrorScopeCredential,
+			) {
+				break
+			}
+			continue
+		}
+		prepared := prepareRequest(selection, normalizedCredential.meta)
+		var upstreamHeaders http.Header
+		if prepared.err == nil {
+			upstreamHeaders, prepared.err = normalizedCredential.requestHeaders(prepared.request.Header, selection.Group.HeaderRules)
+		}
+		if errors.Is(prepared.err, credentialmeta.ErrUnavailable) {
+			encryptedRetry = nil
+			if !recordCandidatePreparationFailure(selection, prepared.observations, prepared.observationsAvailable,
+				"credential_metadata_unavailable", "Credential metadata is missing or invalid.", execution.ErrorScopeCredential) {
+				break
+			}
+			continue
+		}
 		if encryptedRetry != nil || encryptedReplayUsed {
 			// Keep the recovery active for later candidate failover. Rebuild from
 			// that candidate's prepared body so another group's model/parameter
@@ -1299,40 +1349,6 @@ func (handler *Handler) executeAttempts(
 		}
 		attemptObservations := prepared.observations
 		attemptObservationsAvailable := prepared.observationsAvailable
-		decryptedCredential, err := handler.encryption.Decrypt(encrypted)
-		if err != nil {
-			if !recordCandidatePreparationFailure(
-				selection,
-				attemptObservations,
-				attemptObservationsAvailable,
-				"credential_decrypt_failed",
-				"Stored credential could not be decrypted.",
-				execution.ErrorScopeCredential,
-			) {
-				break
-			}
-			continue
-		}
-		normalizedCredential, err := normalizeChannelCredential(
-			handler.channels,
-			handler.subscriptions,
-			selection.ChannelID,
-			selection.Group.ConnectionType,
-			decryptedCredential,
-		)
-		if err != nil {
-			if !recordCandidatePreparationFailure(
-				selection,
-				attemptObservations,
-				attemptObservationsAvailable,
-				"credential_normalization_failed",
-				"Stored credential could not be prepared.",
-				execution.ErrorScopeCredential,
-			) {
-				break
-			}
-			continue
-		}
 		effectiveProxy, proxyFingerprint, err := resolveAttemptProxy(
 			handler.encryption,
 			selection.Group.Proxy,
@@ -1434,7 +1450,8 @@ func (handler *Handler) executeAttempts(
 			RemovedParameterPaths: prepared.removedParameterPaths,
 			Dialect:               selectedDialect, ObserveUsage: attemptObservations.ObserveUsage,
 			RedactionCipher: restoreCipher,
-			Group:           selection.Group, APIKey: normalizedCredential.apiKey,
+			upstreamHeaders: upstreamHeaders, credentialMeta: normalizedCredential.meta,
+			Group: selection.Group, APIKey: normalizedCredential.apiKey,
 			CredentialSecrets:        normalizedCredential.secrets,
 			Request:                  prepared.request,
 			ExternalModel:            externalModel,

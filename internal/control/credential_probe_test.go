@@ -944,3 +944,66 @@ func TestGroupCredentialProbeHTTPAllowsDisabledGroupWithoutChangingRuntime(t *te
 		t.Fatalf("probe changed settings: %#v", settings)
 	}
 }
+
+func TestCredentialMetadataProbeAndModelDiscovery(t *testing.T) {
+	t.Parallel()
+	fixture := newServiceFixture(t)
+	ctx := t.Context()
+	const compound = `{"api_key":"synthetic-token","meta":{"account":"synthetic-account"}}`
+	groupID := createGroupWithCredentials(t, fixture, "plain-legacy\n"+compound)
+	_, err := fixture.service.UpdateGroupSettings(ctx, groupID, GroupSettingsUpdateRequest{
+		Overrides: optionalField[config.Settings]{Set: true, Value: config.Settings{
+			state.SettingHeaderRules: map[string]any{"set": map[string]any{"Harness-Account": "${meta.account}"}, "default": map[string]any{"X-Source": "src-${meta.account}"}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var credentials []models.Credential
+	if err := fixture.db.Where("group_id = ?", groupID).Order("id").Find(&credentials).Error; err != nil || len(credentials) != 2 {
+		t.Fatal(err, len(credentials))
+	}
+	row := credentials[1]
+	if strings.Contains(row.Data, "synthetic-") {
+		t.Fatal("stored plaintext metadata")
+	}
+	items, err := fixture.service.ListGroupCredentials(ctx, groupID, CredentialCollectionQuery{Page: 1, PageSize: 20})
+	if err != nil || len(items.Items) != 2 {
+		t.Fatal(err, len(items.Items))
+	}
+	if body, err := json.Marshal(items); err != nil || strings.Contains(string(body), "synthetic-account") {
+		t.Fatal("metadata in list")
+	}
+	revealed, err := fixture.service.RevealGroupCredential(ctx, groupID, row.ID)
+	if err != nil || string(revealed.Credential) != compound {
+		t.Fatal("reveal round trip", err)
+	}
+
+	failure := failedCredentialProbeResult(http.StatusForbidden, execution.ErrorKindHTTP, "")
+	failure.Error.Summary = "denied synthetic-token synthetic-account"
+	executor := &credentialProbeTestExecutor{result: failure}
+	fixture.service.executor = executor
+	probe, err := fixture.service.TestGroupCredential(ctx, groupID, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := json.Marshal(probe); err != nil || strings.Contains(string(b), "synthetic-") {
+		t.Fatal("probe leaked metadata")
+	}
+	calls := executor.recordedCalls()
+	if len(calls) != 1 || calls[0].Header.Get("Harness-Account") != "synthetic-account" || calls[0].Header.Get("X-Source") != "src-synthetic-account" {
+		t.Fatal("incorrect probe headers")
+	}
+	fixture.service.executor = newRecordingDiscoveryExecutor(&recordingDiscoveryExecutorTarget{
+		value: protocol.OpenAICompletions,
+		listFn: func(_ context.Context, _, apiKey string, rules state.HeaderRules) ([]string, error) {
+			if apiKey != "synthetic-token" || rules.Set["Harness-Account"] != "synthetic-account" || rules.Set["X-Source"] != "src-synthetic-account" {
+				t.Fatal("incorrect discovery credential")
+			}
+			return []string{"test-model"}, nil
+		},
+	})
+	if _, err := fixture.service.DiscoverGroupModels(ctx, groupID); err != nil {
+		t.Fatal(err)
+	}
+}

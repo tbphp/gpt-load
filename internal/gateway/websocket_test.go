@@ -456,7 +456,7 @@ func TestWebsocketPreparationPreservesExplicitControls(t *testing.T) {
 				}
 				selection.Group.ParameterOverrides = rules
 			}
-			payload, _, err := prepareWebsocketPayload(body, original, selection)
+			payload, _, err := prepareWebsocketPayload(body, original, selection, nil)
 			if (err != nil) != test.reject {
 				t.Fatalf("reject=%t err=%v payload=%s", test.reject, err, payload)
 			}
@@ -487,7 +487,7 @@ func TestWebsocketArrayOverrideUsesPayloadLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			selection := scheduler.Selection{UpstreamModelID: &model, Group: state.GroupView{ParameterOverrides: rules}}
-			payload, _, err := prepareWebsocketPayload(body, original, selection)
+			payload, _, err := prepareWebsocketPayload(body, original, selection, nil)
 			if size == 192<<10 {
 				// 必须由覆盖引擎在分配输出前拒绝，而不是生成大请求后再报协议错误。
 				if !errors.Is(err, parameteroverride.ErrBodyTooLarge) || payload != nil {
@@ -1273,5 +1273,29 @@ func TestWebsocketReportedModelConsistency(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func TestWebsocketParameterMetadata(t *testing.T) {
+	body := []byte(`{"type":"response.create","model":"public","input":"${meta.account}"}`)
+	original, err := inspectWebsocketRequest(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := "upstream"
+	selection := scheduler.Selection{UpstreamModelID: &upstream}
+	selection.Group.ParameterOverrides, err = parameteroverride.Compile([]any{map[string]any{"set": map[string]any{"user": "${meta.account}"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"acct-one", "acct-two"} {
+		payload, _, err := prepareWebsocketPayload(body, original, selection, map[string]string{"account": account})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if json.Unmarshal(payload, &fields) != nil || fields["user"] != account || fields["input"] != "${meta.account}" {
+			t.Fatal(string(payload))
+		}
 	}
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialVariable } from '@shared/api-key-credential'
 import { useMobileLayout } from '@modern/app/use-mobile-layout'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { protocolLabel } from '@modern/i18n/protocols'
@@ -586,6 +587,11 @@ useMessageSource(() => (error.value ? { text: error.value, tone: 'danger' } : un
         v-show="!isMobile || mobileSection === 'headers'"
         compact
         :title="t('groupDetail.headers')"
+        :hint="
+          group.connectionType === 'api_key'
+            ? t('groupDetail.credentialVariableHint', { variable: credentialVariable })
+            : undefined
+        "
         :add-label="t('groupDetail.addHeader')"
         :add-disabled="busy || headersMode === 'inherit'"
         @add="headers.push({ key: nextHeader++, name: '', value: '', action: 'set' })"
@@ -696,6 +702,9 @@ useMessageSource(() => (error.value ? { text: error.value, tone: 'danger' } : un
             t('parameterRules.pathHelp'),
             t('parameterRules.mergeHelp'),
             t('parameterRules.jsonHelp'),
+            ...(group.connectionType === 'api_key'
+              ? [t('groupDetail.credentialVariableHint', { variable: credentialVariable })]
+              : []),
           ].join('\n')
         "
         :add-label="t('parameterRules.addRule')"

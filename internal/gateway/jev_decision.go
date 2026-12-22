@@ -120,12 +120,12 @@ func (handler *Handler) executeJevDecision(ctx context.Context, snapshot *state.
 		decision.Reason = "invalid_request"
 		return decision, result
 	}
-	body, _, err := selection.Group.ParameterOverrides.ApplyWithLimit(
+	body, _, err := selection.Group.ParameterOverrides.ApplyWithMetadata(
 		query.ClientProtocol,
 		execution.OperationDecisionsCreate,
 		model,
 		payload,
-		handler.RequestBodyLimit(),
+		handler.RequestBodyLimit(), credential.meta,
 	)
 	if err != nil || int64(len(body)) > handler.RequestBodyLimit() {
 		decision.Reason = "parameter_override_unavailable"
@@ -140,6 +140,11 @@ func (handler *Handler) executeJevDecision(ctx context.Context, snapshot *state.
 		Path:   path,
 		Header: http.Header{"Content-Type": {"application/json"}},
 		Body:   body,
+	}
+	upstreamHeaders, err := credential.requestHeaders(request.Header, selection.Group.HeaderRules)
+	if err != nil {
+		decision.Reason = "credential_unavailable"
+		return decision, result
 	}
 	metadata, err := decisionDialect.InspectRequest(request)
 	if err != nil {
@@ -160,6 +165,7 @@ func (handler *Handler) executeJevDecision(ctx context.Context, snapshot *state.
 	frozenPricing := handler.freezeAttemptPricing(selection, metadata, true, key.PriceMultiplier)
 	result = handler.forwarder.Forward(decisionCtx, ForwardInput{
 		Dialect: decisionDialect, ObserveUsage: true,
+		upstreamHeaders: upstreamHeaders, credentialMeta: credential.meta,
 		Group: selection.Group, APIKey: credential.apiKey,
 		CredentialSecrets: credential.secrets, Request: request,
 		ExternalModel: model, UpstreamModelID: optionalModelValue(selection.UpstreamModelID),
