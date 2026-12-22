@@ -247,6 +247,9 @@ func (forwarder *ExecutionForwarder) ForwardStream(
 		}
 		return !wasTerminal && streamEvents.sawTerminal, nil
 	})
+	if input.ClientProtocol != protocol.OpenAIImages {
+		streamBuffer.mask = newStreamCredentialMask(credentialSecrets)
+	}
 	var responsesStoreBuffer *statelessResponsesSSEBuffer
 	if input.ResponsesStoreDowngraded {
 		responsesStoreBuffer = newStatelessResponsesSSEBuffer()
@@ -353,7 +356,7 @@ func (forwarder *ExecutionForwarder) ForwardStream(
 				return downstreamErr
 			}
 			forwardData := observedData
-			if input.ClientProtocol == protocol.OpenAIImages || responsesStoreBuffer != nil || input.OnResponse != nil {
+			if len(streamBuffer.mask) != 0 || input.ClientProtocol == protocol.OpenAIImages || responsesStoreBuffer != nil || input.OnResponse != nil {
 				forwardData = completeData
 				if len(forwardData) == 0 {
 					return nil

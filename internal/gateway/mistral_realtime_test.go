@@ -50,6 +50,7 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 			return
 		}
 		_ = conn.WriteMessage(kind, body)
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"text":"synthetic-account"}`))
 	}))
 	defer upstream.Close()
 
@@ -60,12 +61,14 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 	}
 	input := state.CompileInput{
 		ChannelRegistry: channel.NewRegistry(),
+		SystemSettings:  config.Settings{state.SettingRetryCount: 0},
 		Groups: []state.GroupConfig{{
 			ID: 1, Name: "mistral", ConnectionType: "api_key", ChannelID: channel.Mistral,
 			Settings: config.Settings{state.SettingHeaderRules: map[string]any{"set": map[string]any{"Harness-Account": "${meta.account}"}}},
 			Params:   params, Models: []state.ModelConfig{{ID: upstreamModel, Alias: "public"}}, Enabled: true,
 		}},
-		Credentials: []state.CredentialConfig{testCredentialConfig(1, 1)},
+		// 首个凭据缺少字段；同优先级第二个凭据应获得唯一一次实际拨号。
+		Credentials: []state.CredentialConfig{testCredentialConfig(1, 1), testCredentialConfig(2, 1)},
 		AccessKeys:  []state.AccessKeyConfig{{ID: 1, Name: "client", KeyHash: service.Hash("gl-client"), Status: state.AccessKeyStatusActive}},
 	}
 	manager := state.NewManager()
@@ -73,12 +76,12 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := state.NewCredentialRegistry()
-	entry := testCredentialEntry(t, service, 1, 1, "upstream-key")
+	entry := testCredentialEntry(t, service, 2, 1, "upstream-key")
 	entry.EncryptedValue, err = service.Encrypt(`{"api_key":"upstream-key","meta":{"account":"synthetic-account"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.ReplaceCredentials([]state.CredentialEntry{entry}); err != nil {
+	if err := registry.ReplaceCredentials([]state.CredentialEntry{testCredentialEntry(t, service, 1, 1, "missing-account"), entry}); err != nil {
 		t.Fatal(err)
 	}
 	sink := &recordingRequestLogSink{}
@@ -138,7 +141,7 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	payload := []byte("pcm-bytes")
+	payload := []byte("pcm-bytes-synthetic-account")
 	if err := client.WriteMessage(websocket.BinaryMessage, payload); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +152,10 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 	if kind != websocket.BinaryMessage || string(echoed) != string(payload) {
 		t.Fatalf("echo = %d %q", kind, echoed)
 	}
+	kind, text, err := client.ReadMessage()
+	if err != nil || kind != websocket.TextMessage || string(text) != `{"text":"[REDACTED]"}` {
+		t.Fatalf("text event = %d %q %v", kind, text, err)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if seenAuth != "Bearer upstream-key" || seenModel != upstreamModel || seenPath != "/v1/audio/transcriptions/realtime" {
@@ -157,7 +164,7 @@ func TestMistralRealtimeCopiesFramesWithUpstreamKey(t *testing.T) {
 	events := waitWebsocketLogs(t, sink, 3)
 	event := events[len(events)-1]
 	attempt := event.Attempts
-	if event.Status != "success" || event.UpstreamModel != upstreamModel || len(attempt) != 1 || attempt[0].CredentialID != 1 || attempt[0].GroupID != 1 || attempt[0].StatusCode != http.StatusSwitchingProtocols {
+	if event.Status != "success" || event.UpstreamModel != upstreamModel || len(attempt) != 1 || attempt[0].Sequence != 1 || attempt[0].CredentialID != 2 || attempt[0].GroupID != 1 || attempt[0].StatusCode != http.StatusSwitchingProtocols {
 		t.Fatalf("log = status %s model %s attempts %+v", event.Status, event.UpstreamModel, attempt)
 	}
 }

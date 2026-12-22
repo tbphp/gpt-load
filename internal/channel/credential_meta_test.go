@@ -52,3 +52,13 @@ func TestAPIKeyMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestCredentialSecretsLongestFirst(t *testing.T) {
+	cred, err := NewRegistry().ValidateCredential(OpenAI, json.RawMessage(`{"api_key":"fixture-key","meta":{"short":"fixture","long":"fixture-key-private-suffix","copy":"fixture-key"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cred.SecretValues(), []string{"fixture-key-private-suffix", "fixture-key", "fixture"}) {
+		t.Fatal("credential literals must be unique and sorted longest first")
+	}
+}

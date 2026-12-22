@@ -949,7 +949,7 @@ func TestCredentialMetadataProbeAndModelDiscovery(t *testing.T) {
 	t.Parallel()
 	fixture := newServiceFixture(t)
 	ctx := t.Context()
-	const compound = `{"api_key":"synthetic-token","meta":{"account":"synthetic-account"}}`
+	const compound = `{"api_key":"synthetic-token","meta":{"account":"synthetic-account","token":"synthetic-token-private-suffix"}}`
 	groupID := createGroupWithCredentials(t, fixture, "plain-legacy\n"+compound)
 	_, err := fixture.service.UpdateGroupSettings(ctx, groupID, GroupSettingsUpdateRequest{
 		Overrides: optionalField[config.Settings]{Set: true, Value: config.Settings{
@@ -980,14 +980,14 @@ func TestCredentialMetadataProbeAndModelDiscovery(t *testing.T) {
 	}
 
 	failure := failedCredentialProbeResult(http.StatusForbidden, execution.ErrorKindHTTP, "")
-	failure.Error.Summary = "denied synthetic-token synthetic-account"
+	failure.Error.Summary = "denied synthetic-token synthetic-account synthetic-token-private-suffix"
 	executor := &credentialProbeTestExecutor{result: failure}
 	fixture.service.executor = executor
 	probe, err := fixture.service.TestGroupCredential(ctx, groupID, row.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, err := json.Marshal(probe); err != nil || strings.Contains(string(b), "synthetic-") {
+	if b, err := json.Marshal(probe); err != nil || strings.Contains(string(b), "synthetic-") || strings.Contains(string(b), "private-suffix") {
 		t.Fatal("probe leaked metadata")
 	}
 	calls := executor.recordedCalls()

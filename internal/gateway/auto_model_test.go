@@ -1003,3 +1003,56 @@ func TestAutoModelPrewarmReuseDoesNotFreezeNextUserTask(t *testing.T) {
 		})
 	}
 }
+
+func metadataPresetConfig(target string) *automodel.Config {
+	cfg := automodel.DefaultConfig()
+	cfg.Enabled, cfg.Model = true, "jev-router"
+	cfg.Models = []automodel.Entry{{ID: "auto", Name: "auto", Enabled: true, Fallback: "only", Presets: []automodel.Preset{{
+		ID: "only", Name: "only", Description: "All tasks", Model: target,
+		ParameterOverrides: json.RawMessage(`[
+			{"set":{"user":"preset-${meta.account}","metadata":{"source":"preset"}}},
+			{"match":{"protocol":"openai-completions"},"set":{"reasoning_effort":"medium"}}
+		]`),
+	}}}}
+	return &cfg
+}
+
+func TestAutoModelMetadataRebindsOnRetry(t *testing.T) {
+	forwarder := &scriptedForwarder{results: []UpstreamResult{
+		{StatusCode: 429, Header: http.Header{"Content-Type": {"application/json"}}, Body: []byte(`{"error":{"message":"rate limited"}}`)},
+		{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: []byte(`{"model":"gpt-4o","choices":[{"message":{"content":"ok"}}]}`)},
+	}}
+	h, manager, registry := newHandlerForTest(t, forwarder, "key-a", "key-b")
+	_, err := manager.Publish(state.CompileInput{AutoModel: metadataPresetConfig("gpt-4o"), ChannelRegistry: channel.NewRegistry(),
+		Groups: []state.GroupConfig{
+			{ID: 1, Name: "openai", ChannelID: channel.OpenAI, ConnectionType: "api_key", Params: json.RawMessage(`{}`), Models: []state.ModelConfig{{ID: "gpt-4o"}}, Enabled: true},
+			{ID: 2, Name: "jev", ChannelID: channel.Jev, ConnectionType: "api_key", Params: json.RawMessage(`{}`), Models: []state.ModelConfig{{ID: "jev-latest", Alias: "jev-router"}}, Enabled: true},
+		},
+		Credentials: []state.CredentialConfig{testCredentialConfig(1, 1), testCredentialConfig(2, 1)},
+		AccessKeys:  []state.AccessKeyConfig{{ID: 1, Name: "client", KeyHash: h.encryption.Hash("gl-client"), Status: state.AccessKeyStatusActive}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installMetaCredentials(t, registry, h.encryption,
+		`{"api_key":"alpha","meta":{"account":"acct-alpha"}}`,
+		`{"api_key":"beta","meta":{"account":"acct-beta"}}`)
+	engine := gin.New()
+	bindGatewayRoutesForTest(t, engine, h)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"${meta.account}"}]}`))
+	req.Header.Set("Authorization", "Bearer gl-client")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	if rec.Code != 200 || len(forwarder.inputs) != 2 {
+		t.Fatalf("status=%d attempts=%d body=%s", rec.Code, len(forwarder.inputs), rec.Body)
+	}
+	if forwarder.inputs[0].APIKey == forwarder.inputs[1].APIKey {
+		t.Fatal("expected a retry on another credential")
+	}
+	for _, attempt := range forwarder.inputs {
+		body := string(attempt.Request.Body)
+		if !strings.Contains(body, `"user":"preset-acct-`+attempt.APIKey+`"`) || !strings.Contains(body, `"reasoning_effort":"medium"`) || !strings.Contains(body, `"content":"${meta.account}"`) {
+			t.Fatal(body)
+		}
+	}
+}

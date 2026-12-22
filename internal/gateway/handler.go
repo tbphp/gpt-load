@@ -983,7 +983,8 @@ func (handler *Handler) executeAttempts(
 	loggedOverrideFailures := make(map[uint]struct{})
 	var parameterOverrideFailure *reason
 	prepareRequest := func(selection scheduler.Selection, meta map[string]string) (prepared preparedRequest) {
-		if cachedPrepared != nil && preparedGroupID == selection.GroupID && !selection.Group.ParameterOverrides.UsesMetadata() {
+		if cachedPrepared != nil && preparedGroupID == selection.GroupID &&
+			!recorder.hasDeferredPreset() && !selection.Group.ParameterOverrides.UsesMetadata() {
 			return *cachedPrepared
 		}
 		cachedPrepared = nil
@@ -1007,11 +1008,18 @@ func (handler *Handler) executeAttempts(
 		if recorder.autoDecision != nil {
 			routeModel = recorder.autoDecision.Selection.TargetModel
 		}
+		source := parsed
+		if recorder.hasDeferredPreset() {
+			source, prepared.err = recorder.applyDeferredPreset(parsed, selectedDialect, originalMetadata.Operation, handler.RequestBodyLimit(), meta)
+			if prepared.err != nil {
+				return prepared
+			}
+		}
 		body, applied, err := selection.Group.ParameterOverrides.ApplyWithMetadata(
 			selectedDialect.Protocol(),
 			originalMetadata.Operation,
 			routeModel,
-			parsed.Body,
+			source.Body,
 			handler.RequestBodyLimit(),
 			meta,
 		)
@@ -1020,7 +1028,7 @@ func (handler *Handler) executeAttempts(
 			cachedPrepared = &prepared
 			return prepared
 		}
-		if !applied {
+		if !applied && source == parsed {
 			cachedPrepared = &prepared
 			return prepared
 		}

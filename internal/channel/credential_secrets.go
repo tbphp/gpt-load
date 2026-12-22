@@ -1,6 +1,9 @@
 package channel
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // SecretValues 汇总日志与错误证据需要遮盖的认证材料和元数据。
 func (credential Credential) SecretValues() []string {
@@ -40,6 +43,10 @@ func (credential Credential) SecretValues() []string {
 	}
 	for _, value := range credential.meta {
 		appendSecret(value)
+	}
+	// 复合密钥按长值优先逐项遮盖，避免短前缀留下可见后缀。保留其他渠道既有的字段顺序。
+	if len(credential.meta) != 0 {
+		slices.SortStableFunc(result, func(a, b string) int { return len(b) - len(a) })
 	}
 	return result
 }

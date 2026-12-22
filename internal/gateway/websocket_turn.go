@@ -448,7 +448,18 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			}
 			return
 		}
-		payload, effective, err := prepareWebsocketPayload(turn.body, original, selection, credential.meta)
+		payload := turn.body
+		if recorder.hasDeferredPreset() {
+			preset, presetErr := recorder.applyDeferredPreset(
+				&dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", Body: turn.body},
+				dialect.NewOpenAIResponses(), execution.OperationResponsesCreate, maxWebsocketPayloadBytes, credential.meta,
+			)
+			payload, err = preset.Body, presetErr
+		}
+		var effective websocketRequest
+		if err == nil {
+			payload, effective, err = prepareWebsocketPayload(payload, original, selection, credential.meta)
+		}
 		var upstreamHeaders http.Header
 		// Origin 已在客户端握手时校验，显式上游规则随后照常应用。
 		clientHeaders := s.request.Header.Clone()
@@ -1029,6 +1040,7 @@ func (s *websocketConnection) runWebsocketAttempt(ctx context.Context, cancel co
 			idle.stop()
 		}
 	}()
+	mask := newStreamCredentialMask(input.responseSecrets(true))
 	var restored *websocketRedactionOutput
 	if input.RedactionCipher != nil {
 		restored = newWebsocketRedactionOutput(credentialSafeRestore(input.RedactionCipher.RestoreText, restorationCredentialSecrets(input)), requestDeclaresJSONOutput(protocol.OpenAIResponses, input.Request.Body))
@@ -1146,12 +1158,21 @@ func (s *websocketConnection) runWebsocketAttempt(ctx context.Context, cancel co
 		if observer.sawTerminal && !providerError {
 			recorder.finishTiming()
 		}
+		originalBody := body
 		if providerError {
 			observer.observeError(body, summarizeErrorBody(
 				recorder.redactor, body, "Upstream WebSocket request failed.",
 				resolvedErrorSummarySecretValues(input.APIKey, input.Group.HeaderRules, input.CredentialSecrets...)...,
 			))
 			body = recorder.redactor.Bytes(body, input.CredentialSecrets...)
+		} else {
+			safe, maskErr := mask.apply(body, s.handler.websocketLimits.message)
+			if maskErr != nil {
+				return ErrUpstreamProtocol
+			}
+			body = safe
+		}
+		if providerError || (len(event.StreamID) > 0 && !bytes.Equal(body, originalBody)) {
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(body, &fields) != nil || fields == nil {
 				return ErrUpstreamProtocol

@@ -23,6 +23,7 @@ import (
 	"gpt-load/internal/health"
 	"gpt-load/internal/httplifecycle"
 	"gpt-load/internal/parameteroverride"
+	"gpt-load/internal/platform/config"
 	"gpt-load/internal/pricing"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/scheduler"
@@ -1296,6 +1297,61 @@ func TestWebsocketParameterMetadata(t *testing.T) {
 		var fields map[string]any
 		if json.Unmarshal(payload, &fields) != nil || fields["user"] != account || fields["input"] != "${meta.account}" {
 			t.Fatal(string(payload))
+		}
+	}
+}
+
+func TestWebsocketSuccessMetadataMasked(t *testing.T) {
+	h, engine, input := websocketTestHandler(t, "http://127.0.0.1:1", channel.OpenAI)
+	input.AutoModel = metadataPresetConfig("public")
+	input.Groups[0].Settings = config.Settings{state.SettingParameterOverrides: []any{map[string]any{
+		"set": map[string]any{"metadata": map[string]any{"source": "group"}},
+	}}}
+	input.Groups = append(input.Groups, state.GroupConfig{
+		ID: 2, Name: "jev", ChannelID: channel.Jev, ConnectionType: "api_key", Params: json.RawMessage(`{}`),
+		Models: []state.ModelConfig{{ID: "jev-latest", Alias: "jev-router"}}, Enabled: true,
+	})
+	if _, err := h.manager.Publish(input); err != nil {
+		t.Fatal(err)
+	}
+	installMetaCredentials(t, h.registry.(*state.CredentialRegistry), h.encryption,
+		`{"api_key":"fixture-key","meta":{"account":"acct-one","tenant_token":"fixture-key-private-suffix","zone":"1"}}`)
+	h.forwarder = websocketScriptForwarder{AttemptForwarder: h.forwarder, open: func(context.Context, ForwardInput) (execution.WebsocketSession, execution.WebsocketResult) {
+		session := &websocketScriptSession{done: make(chan struct{})}
+		session.turn = func(ctx context.Context, body []byte, emit func(context.Context, []byte) error) execution.WebsocketResult {
+			var request struct {
+				User     string            `json:"user"`
+				Metadata map[string]string `json:"metadata"`
+			}
+			if json.Unmarshal(body, &request) != nil || request.User != "preset-acct-one" || request.Metadata["source"] != "group" {
+				t.Errorf("credential preset or group priority lost: %s", body)
+			}
+			for _, frame := range [][]byte{
+				[]byte(`{"type":"response.output_text.delta","stream_id":"lane-1","delta":"fixture\u002dkey-private-suffix","sequence_number":1}`),
+				[]byte(`{"type":"response.completed","stream_id":"lane-1","response":{"id":"resp_test","object":"response","status":"completed","metadata":{"tenant":"fixture-key-private-suffix"}}}`),
+			} {
+				if err := emit(ctx, frame); err != nil {
+					return execution.WebsocketResult{DispatchState: execution.DispatchMaybeSent, Error: &execution.ErrorEvidence{Kind: execution.ErrorKindCanceled}}
+				}
+			}
+			return execution.WebsocketResult{DispatchState: execution.DispatchMaybeSent}
+		}
+		return session, execution.WebsocketResult{DispatchState: execution.DispatchNotSent}
+	}}
+	server := httptest.NewServer(engine)
+	defer server.Close()
+	ws := dialGatewayWebsocket(t, server.URL)
+	if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"auto","stream_id":"lane-1","input":"hello","store":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, eventType := range []string{"response.output_text.delta", "response.completed"} {
+		_, frame, err := ws.ReadMessage()
+		var event map[string]any
+		if err != nil || json.Unmarshal(frame, &event) != nil || event["type"] != eventType || event["stream_id"] != "lane-1" || strings.Contains(string(frame), "private-suffix") || !strings.Contains(string(frame), "[REDACTED]") {
+			t.Fatalf("event=%s err=%v", frame, err)
+		}
+		if eventType == "response.output_text.delta" && event["sequence_number"] != float64(1) {
+			t.Fatal("short metadata changed event sequence")
 		}
 	}
 }
