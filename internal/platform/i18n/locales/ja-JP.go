@@ -1,12 +1,14 @@
 package locales
 
-// MessagesJaJP contains Japanese control-plane translations.
+// MessagesJaJP contains Japanese translations.
 var MessagesJaJP = map[string]string{
 	"demo.restricted":                            "デモではこの操作を利用できません。上流リクエスト、認証連携、ネットワーク診断は無効です。",
 	"access_key.custom_invalid":                  "空白や制御文字を含まない、256 文字以内の表示可能な ASCII 文字を使用してください。",
 	"access_key.admin_conflict":                  "管理者キーをアクセスキーとして使用することはできません。",
 	"access_key.exists":                          "このアクセスキーは既に存在します。別のキーを使用してください。",
 	"common.success":                             "成功",
+	"gateway.invalid_request_target":             "グループ ID と認証情報 ID のヘッダーには、それぞれ正の整数を 10 進数で 1 つだけ指定してください。",
+	"gateway.request_target_conflict":            "指定したグループまたは認証情報がセッションの接続先と一致しません。",
 	"route.not_found":                            "ルートが見つかりません",
 	"route.method_not_allowed":                   "許可されていないHTTPメソッドです",
 	"bad_request":                                "不正なリクエスト",

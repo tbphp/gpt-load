@@ -260,11 +260,17 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			original.required.StoredResponses = true
 		}
 	}
+	if requiredRef != nil && !s.target.matches(requiredRef.GroupID, requiredRef.ID) {
+		reject(reasonRequestTargetConflict.localized(s.request))
+		return
+	}
 	requestCtx := s.ctx
 	if _, automatic := snapshot.AutoModels.Lookup(model); automatic {
 		autoQuery := scheduler.Query{ClientProtocol: protocol.OpenAIResponses, ResponsesWebsocket: &original.required}
 		if requiredRef != nil {
 			autoQuery.AllowedCredentialRefs = map[uint]state.CredentialRef{requiredRef.ID: *requiredRef}
+		} else {
+			autoQuery.AllowedCredentialRefs = s.target.autoModelRefs(h.registry, key)
 		}
 		parsed := &dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", Body: turn.body}
 		var failure *reason
@@ -289,10 +295,13 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 	}
 	query := scheduler.Query{ClientProtocol: protocol.OpenAIResponses, Operation: execution.OperationResponsesCreate, RouteRequirement: execution.RouteRequirementNative, ResponsesStorePreference: original.metadata.ResponsesStorePreference, ExternalModel: original.metadata.Model, AccessKey: key, AllowedCredentialIDs: make(map[uint]struct{}), AllowedCredentialRefs: make(map[uint]state.CredentialRef)}
 	query.ResponsesWebsocket = &original.required
+	matchesTarget := func(ref state.CredentialRef) bool {
+		return s.target.matches(ref.GroupID, ref.ID) && (requiredRef == nil || sameWebsocketIdentity(*requiredRef, ref))
+	}
 	groups := scheduler.CandidateGroupIDsForQuery(snapshot, query)
 	for _, ref := range h.registry.CaptureActiveCredentialRefs(groups) {
 		group := snapshot.Groups[ref.GroupID]
-		if !group.ResolvedTarget.ResponsesWebsocket.Supports(original.required) || (requiredRef != nil && !sameWebsocketIdentity(*requiredRef, ref)) {
+		if !matchesTarget(ref) || !group.ResolvedTarget.ResponsesWebsocket.Supports(original.required) {
 			continue
 		}
 		query.AllowedCredentialIDs[ref.ID] = struct{}{}
@@ -308,7 +317,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			capabilityQuery.ResponsesStorePreference = execution.ResponsesStorePreferenceNone
 			for _, ref := range h.registry.CaptureActiveCredentialRefs(scheduler.CandidateGroupIDsForQuery(snapshot, capabilityQuery)) {
 				group := snapshot.Groups[ref.GroupID]
-				if group.ResponsesWebsocketEnabled && (requiredRef == nil || sameWebsocketIdentity(*requiredRef, ref)) &&
+				if matchesTarget(ref) && group.ResponsesWebsocketEnabled &&
 					!group.ResolvedTarget.ResponsesWebsocket.Supports(original.required) {
 					value = reasonWebsocketCapability
 					break

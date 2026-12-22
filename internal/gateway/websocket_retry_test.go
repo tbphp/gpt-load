@@ -232,10 +232,14 @@ func waitWebsocketProcessLog(t *testing.T, buffer *websocketTestLogBuffer, fragm
 func TestWebsocketFirstRejectionRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name                                   string
+		targetHeader                           string
 		retries, credentials, wantAttempts     int
 		partial, unknown, exhausted, multiplex bool
 		host, invalid                          bool
 	}{
+		{name: "pinned credential cannot switch on quota", targetHeader: "X-GPTLoad-Credential-ID", retries: 2, credentials: 2, wantAttempts: 1},
+		{name: "pinned group retries another credential", targetHeader: "X-GPTLoad-Group-ID", retries: 2, credentials: 2, wantAttempts: 2},
+		{name: "pinned group cannot use backup on host error", targetHeader: "X-GPTLoad-Group-ID", retries: 2, credentials: 2, wantAttempts: 1, host: true},
 		{name: "quota switches credential", retries: 2, credentials: 2, wantAttempts: 2},
 		{name: "host error skips group", retries: 2, credentials: 2, wantAttempts: 2, host: true},
 		{name: "explicit request rejection stops", retries: 2, credentials: 2, wantAttempts: 1, invalid: true},
@@ -309,7 +313,11 @@ func TestWebsocketFirstRejectionRetry(t *testing.T) {
 			}}
 			server := httptest.NewServer(engine)
 			defer server.Close()
-			conn := dialGatewayWebsocket(t, server.URL)
+			headers := http.Header{}
+			if tc.targetHeader != "" {
+				headers.Set(tc.targetHeader, "1")
+			}
+			conn := dialGatewayWebsocketWithHeaders(t, server.URL, headers)
 			defer conn.Close()
 			request := map[string]any{"type": "response.create", "model": "public", "input": "hello", "store": false}
 			if err := conn.WriteJSON(request); err != nil {
@@ -336,7 +344,7 @@ func TestWebsocketFirstRejectionRetry(t *testing.T) {
 			if registry.ModelCooldowns(1, time.Now())["upstream"].After(time.Now()) != (!tc.host && !tc.invalid) {
 				t.Fatal("unexpected model cooldown")
 			}
-			if tc.host && attempted[1] != 3 {
+			if tc.host && tc.wantAttempts == 2 && attempted[1] != 3 {
 				t.Fatalf("failed group was not skipped: %v", attempted)
 			}
 			if until, _ := registry.CredentialCooldownUntil(1); !until.IsZero() {

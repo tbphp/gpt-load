@@ -571,8 +571,8 @@ func TestCodexLiveReconnectTimeoutDoesNotCloseReattachedCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := handler.liveSessions
-	call, claimed := store.claim("rtc_1", 1)
-	if !claimed {
+	call, failure := store.claim("rtc_1", 1, requestTarget{})
+	if failure != nil {
 		t.Fatal("created call cannot attach")
 	}
 	store.unclaim(call, nil)

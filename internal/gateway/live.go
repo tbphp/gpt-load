@@ -219,12 +219,9 @@ func (handler *Handler) createCodexLive(c *gin.Context, request *dataPlaneReques
 	}
 	defer handler.liveSessions.release()
 	query := scheduler.Query{ClientProtocol: protocol.CodexLive, Operation: execution.OperationLiveCall,
-		RouteRequirement: execution.RouteRequirementNative, ExternalModel: &model, AccessKey: request.accessKey,
-		AllowedCredentialRefs: make(map[uint]state.CredentialRef)}
+		RouteRequirement: execution.RouteRequirementNative, ExternalModel: &model, AccessKey: request.accessKey}
 	groups := scheduler.CandidateGroupIDsForQuery(request.snapshot, query)
-	for _, ref := range handler.registry.CaptureActiveCredentialRefs(groups) {
-		query.AllowedCredentialRefs[ref.ID] = ref
-	}
+	query.AllowedCredentialRefs = request.target.capture(handler.registry, groups)
 	iterator := scheduler.New(request.snapshot, handler.registry, query)
 	setupContext, cancelSetup := context.WithTimeout(c.Request.Context(), liveSetupTimeout)
 	defer cancelSetup()
@@ -541,9 +538,9 @@ func (handler *Handler) connectCodexLive(c *gin.Context, request *dataPlaneReque
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/realtime/calls/") {
 		style = "realtime-calls"
 	}
-	call, claimed := handler.liveSessions.claim(id, request.accessKey.ID)
-	if !claimed {
-		_ = handler.writeReason(c, reasonLiveSession)
+	call, failure := handler.liveSessions.claim(id, request.accessKey.ID, request.target)
+	if failure != nil {
+		_ = handler.writeReason(c, failure.localized(c.Request))
 		return
 	}
 	if !handler.liveCallAuthorized(request.accessKey.ID, call) {
@@ -628,6 +625,10 @@ func (handler *Handler) hangupCodexLive(c *gin.Context, request *dataPlaneReques
 	call, exists := handler.liveSessions.lookup(id, request.accessKey.ID)
 	if !exists {
 		_ = handler.writeReason(c, reasonLiveSession)
+		return
+	}
+	if !request.target.matches(call.groupID, call.ref.ID) {
+		_ = handler.writeReason(c, reasonRequestTargetConflict.localized(c.Request))
 		return
 	}
 	if !handler.liveCallAuthorized(request.accessKey.ID, call) {
