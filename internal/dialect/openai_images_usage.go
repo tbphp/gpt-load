@@ -101,11 +101,17 @@ func (e *openAIImagesUsageStreamExtractor) ObserveStreamEvent(
 func decodeOpenAIImagesUsageEnvelope(
 	payload []byte,
 ) (openAIImagesUsageEnvelope, error) {
-	if trimmed := bytes.TrimSpace(payload); len(trimmed) == 0 || trimmed[0] != '{' {
-		return openAIImagesUsageEnvelope{}, fmt.Errorf("decode JSON object")
-	}
 	var envelope openAIImagesUsageEnvelope
-	if err := json.Unmarshal(payload, &envelope); err != nil {
+	err := scanTopLevelJSONObject(payload, func(keyRaw []byte, keyHasEscape bool, valStart, valEnd int) error {
+		switch {
+		case jsonKeyMatches(keyRaw, keyHasEscape, "type"):
+			envelope.Type = bytes.Clone(payload[valStart:valEnd])
+		case jsonKeyMatches(keyRaw, keyHasEscape, "usage"):
+			envelope.Usage = bytes.Clone(payload[valStart:valEnd])
+		}
+		return nil
+	})
+	if err != nil {
 		return openAIImagesUsageEnvelope{}, fmt.Errorf("decode JSON object")
 	}
 	return envelope, nil
