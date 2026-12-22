@@ -1003,3 +1003,38 @@ func TestAutoModelPrewarmReuseDoesNotFreezeNextUserTask(t *testing.T) {
 		})
 	}
 }
+
+func TestAutoModelPreservesConfiguredAffinityPromptPrefixBytes(t *testing.T) {
+	forwarder := &scriptedForwarder{results: successfulAffinityResults(3)}
+	handler, manager, _ := newHandlerForTest(t, forwarder, "key-a", "key-b")
+	configureAutoModelTest(t, handler, manager, state.FilterSet{})
+	manager.Current().Settings.AffinityPromptPrefixBytes = 8 << 10
+	handler.decisionClient = autoDecisionClient(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"answers":{"preset":{"choice":"balanced","confidence":0.9}},"usage":{"input_tokens":1,"output_tokens":0}}`))}, nil
+	})
+	sink := &recordingRequestLogSink{}
+	handler.requestLogSink = sink
+
+	engine := gin.New()
+	bindGatewayRoutesForTest(t, engine, handler)
+
+	bootstrap := strings.Repeat("x", dialect.DefaultPromptAffinityRoleBytes+300)
+	bodyA := fmt.Sprintf(`{"model":"auto-probe","messages":[{"role":"user","content":"%stask-alpha"}]}`, bootstrap)
+	bodyB := fmt.Sprintf(`{"model":"auto-probe","messages":[{"role":"user","content":"%stask-beta"}]}`, bootstrap)
+
+	for _, body := range []string{bodyA, bodyB, bodyA} {
+		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer gl-client")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+
+	assertAffinityAttemptKeys(t, forwarder.inputs, []string{"key-a", "key-b", "key-a"})
+	assertAffinityHits(t, sink.snapshot(), []bool{false, false, true})
+	if forwarder.inputs[0].ContinuityKey == forwarder.inputs[1].ContinuityKey {
+		t.Fatal("auto-model path overwrote configured 8KB affinity prefix with 4KB default")
+	}
+}

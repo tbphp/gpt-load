@@ -644,7 +644,6 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 		handler.completeReason(ginContext, recorder, reasonInvalidProtocolRequest)
 		return
 	}
-	refreshPromptAffinityPrefix(snapshot, selectedRoute.Protocol, parsed.Body, &metadata)
 	model := ""
 	if metadata.Model != nil {
 		model = *metadata.Model
@@ -694,6 +693,7 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 			return
 		}
 	}
+	refreshPromptAffinityPrefix(snapshot, selectedRoute.Protocol, parsed.Body, &metadata)
 	query := scheduler.Query{
 		ClientProtocol:           selectedRoute.Protocol,
 		Operation:                metadata.Operation,

@@ -195,7 +195,6 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		reject(reasonInvalidProtocolRequest)
 		return
 	}
-	refreshPromptAffinityPrefix(snapshot, protocol.OpenAIResponses, turn.body, &original.metadata)
 	model := *original.metadata.Model
 	recorder.setClientModel(model)
 	recorder.startTiming()
@@ -288,6 +287,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		}
 		original = effective
 	}
+	refreshPromptAffinityPrefix(snapshot, protocol.OpenAIResponses, turn.body, &original.metadata)
 	query := scheduler.Query{ClientProtocol: protocol.OpenAIResponses, Operation: execution.OperationResponsesCreate, RouteRequirement: execution.RouteRequirementNative, ResponsesStorePreference: original.metadata.ResponsesStorePreference, ExternalModel: original.metadata.Model, AccessKey: key, AllowedCredentialIDs: make(map[uint]struct{}), AllowedCredentialRefs: make(map[uint]state.CredentialRef)}
 	query.ResponsesWebsocket = &original.required
 	groups := scheduler.CandidateGroupIDsForQuery(snapshot, query)
