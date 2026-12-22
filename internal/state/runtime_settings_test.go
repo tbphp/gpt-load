@@ -62,6 +62,7 @@ func TestCompilePublishesDefaultRuntimeSettingsWithoutGroups(t *testing.T) {
 		ResponsesWebsocketEnabled: true,
 		AffinityTTL:               time.Hour,
 		AffinityCapacity:          10_000,
+		AffinityPromptPrefixBytes: 4096,
 		ValidationInterval:        10 * time.Minute,
 		RequestLogRetentionDays:   7,
 		ModelsDevAutoSyncEnabled:  true,
@@ -306,9 +307,10 @@ func TestGroupRuntimeSettingsIgnoreLegacyRetryCount(t *testing.T) {
 
 func TestAffinitySettingsArePublicAndGroupEnableIsOverridable(t *testing.T) {
 	for key, value := range map[string]any{
-		"affinity_enabled":  false,
-		"affinity_ttl":      json.Number("7200"),
-		"affinity_capacity": json.Number("20000"),
+		"affinity_enabled":             false,
+		"affinity_ttl":                 json.Number("7200"),
+		"affinity_capacity":            json.Number("20000"),
+		"affinity_prompt_prefix_bytes": json.Number("16384"),
 	} {
 		if !IsRuntimeSettingKey(key) {
 			t.Errorf("IsRuntimeSettingKey(%q) = false", key)
@@ -318,14 +320,16 @@ func TestAffinitySettingsArePublicAndGroupEnableIsOverridable(t *testing.T) {
 		}
 	}
 	global, err := ResolveRuntimeSettings(config.Settings{
-		"affinity_enabled":  false,
-		"affinity_ttl":      json.Number("7200"),
-		"affinity_capacity": json.Number("20000"),
+		"affinity_enabled":             false,
+		"affinity_ttl":                 json.Number("7200"),
+		"affinity_capacity":            json.Number("20000"),
+		"affinity_prompt_prefix_bytes": json.Number("16384"),
 	})
 	if err != nil {
 		t.Fatalf("ResolveRuntimeSettings() error = %v", err)
 	}
-	if global.AffinityEnabled || global.AffinityTTL != 2*time.Hour || global.AffinityCapacity != 20_000 {
+	if global.AffinityEnabled || global.AffinityTTL != 2*time.Hour ||
+		global.AffinityCapacity != 20_000 || global.AffinityPromptPrefixBytes != 16_384 {
 		t.Fatalf("global affinity settings = %#v", global)
 	}
 	group, err := ResolveGroupRuntimeSettings(
@@ -342,7 +346,7 @@ func TestAffinitySettingsArePublicAndGroupEnableIsOverridable(t *testing.T) {
 	if err != nil || !overridden.AffinityEnabled {
 		t.Fatalf("group affinity override = %#v, %v; want true", overridden, err)
 	}
-	for _, key := range []string{"affinity_ttl", "affinity_capacity"} {
+	for _, key := range []string{"affinity_ttl", "affinity_capacity", "affinity_prompt_prefix_bytes"} {
 		if _, err := ResolveGroupRuntimeSettings(global, config.Settings{key: 1}); err == nil {
 			t.Fatalf("group accepted system-only %s", key)
 		}
@@ -351,9 +355,10 @@ func TestAffinitySettingsArePublicAndGroupEnableIsOverridable(t *testing.T) {
 
 func TestAffinitySettingsRejectInvalidValues(t *testing.T) {
 	for key, values := range map[string][]any{
-		SettingAffinityEnabled:  {nil, 0, "true"},
-		SettingAffinityTTL:      {json.Number("0"), json.Number("1.5"), "3600"},
-		SettingAffinityCapacity: {json.Number("0"), json.Number("1000001"), json.Number("1.5")},
+		SettingAffinityEnabled:           {nil, 0, "true"},
+		SettingAffinityTTL:               {json.Number("0"), json.Number("1.5"), "3600"},
+		SettingAffinityCapacity:          {json.Number("0"), json.Number("1000001"), json.Number("1.5")},
+		SettingAffinityPromptPrefixBytes: {json.Number("0"), json.Number("1048577"), json.Number("1.5")},
 	} {
 		for _, value := range values {
 			if err := ValidateRuntimeSetting(key, value); err == nil {
@@ -685,6 +690,7 @@ func TestIsRuntimeSettingKeyRecognizesOnlyPublicRuntimeKeys(t *testing.T) {
 		SettingAffinityEnabled,
 		SettingAffinityTTL,
 		SettingAffinityCapacity,
+		SettingAffinityPromptPrefixBytes,
 		SettingValidationInterval,
 		SettingRequestLogRetentionDays,
 	} {

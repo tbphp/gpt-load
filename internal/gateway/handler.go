@@ -644,6 +644,7 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 		handler.completeReason(ginContext, recorder, reasonInvalidProtocolRequest)
 		return
 	}
+	refreshPromptAffinityPrefix(snapshot, selectedRoute.Protocol, parsed.Body, &metadata)
 	model := ""
 	if metadata.Model != nil {
 		model = *metadata.Model

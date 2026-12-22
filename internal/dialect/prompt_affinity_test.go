@@ -186,3 +186,37 @@ func TestPromptAffinityPrefixBoundsEachRoleWithoutBreakingUTF8(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptAffinityPrefixSupportsConfigurableRoleByteLimit(t *testing.T) {
+	t.Parallel()
+
+	bootstrap := strings.Repeat("b", DefaultPromptAffinityRoleBytes+256)
+	reqA, err := json.Marshal(map[string]any{
+		"messages": []map[string]string{
+			{"role": "user", "content": bootstrap + "task-alpha"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqB, err := json.Marshal(map[string]any{
+		"messages": []map[string]string{
+			{"role": "user", "content": bootstrap + "task-beta"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defaultA := InspectPromptAffinityPrefix(NewOpenAI().Protocol(), reqA, DefaultPromptAffinityRoleBytes)
+	defaultB := InspectPromptAffinityPrefix(NewOpenAI().Protocol(), reqB, DefaultPromptAffinityRoleBytes)
+	if !bytes.Equal(defaultA, defaultB) {
+		t.Fatalf("4KB default prefixes unexpectedly differ:\nA=%s\nB=%s", defaultA, defaultB)
+	}
+
+	extendedA := InspectPromptAffinityPrefix(NewOpenAI().Protocol(), reqA, 8<<10)
+	extendedB := InspectPromptAffinityPrefix(NewOpenAI().Protocol(), reqB, 8<<10)
+	if bytes.Equal(extendedA, extendedB) {
+		t.Fatalf("8KB extended prefixes unexpectedly collided: %s", extendedA)
+	}
+}

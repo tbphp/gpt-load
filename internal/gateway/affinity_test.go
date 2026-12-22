@@ -2,15 +2,18 @@ package gateway
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"gpt-load/internal/affinity"
+	"gpt-load/internal/dialect"
 	"gpt-load/internal/execution"
 	"gpt-load/internal/platform/config"
 	"gpt-load/internal/protocol"
@@ -508,4 +511,45 @@ func TestInvalidPromptCacheKeyFallsBackWithoutMutatingRequest(t *testing.T) {
 	if !bytes.Contains(forwarder.inputs[1].Request.Body, []byte(`"prompt_cache_key":" invalid "`)) {
 		t.Fatal("client cache parameter changed")
 	}
+}
+
+func TestConfigurableAffinityPromptPrefixBytesSeparatesLongBootstrapSessions(t *testing.T) {
+	bootstrap := strings.Repeat("x", dialect.DefaultPromptAffinityRoleBytes+300)
+	bodyA := fmt.Sprintf(`{"model":"gpt-4o","messages":[{"role":"user","content":"%stask-alpha"}]}`, bootstrap)
+	bodyB := fmt.Sprintf(`{"model":"gpt-4o","messages":[{"role":"user","content":"%stask-beta"}]}`, bootstrap)
+
+	t.Run("default 4KB truncates shared bootstrap", func(t *testing.T) {
+		forwarder := &scriptedForwarder{results: successfulAffinityResults(2)}
+		handler, _, _ := newHandlerForTest(t, forwarder, "sk-one", "sk-two")
+		sink := &recordingRequestLogSink{}
+		handler.requestLogSink = sink
+		engine := newAffinityTestEngine(t, handler)
+
+		serveAffinityRequest(t, engine, bodyA)
+		serveAffinityRequest(t, engine, bodyB)
+		assertAffinityAttemptKeys(t, forwarder.inputs, []string{"sk-one", "sk-one"})
+		assertAffinityHits(t, sink.snapshot(), []bool{false, true})
+		if forwarder.inputs[0].ContinuityKey != forwarder.inputs[1].ContinuityKey {
+			t.Fatal("expected colliding continuity keys at default 4KB prefix")
+		}
+	})
+
+	t.Run("extended 8KB separates sessions", func(t *testing.T) {
+		forwarder := &scriptedForwarder{results: successfulAffinityResults(4)}
+		handler, manager, _ := newHandlerForTest(t, forwarder, "sk-one", "sk-two")
+		manager.Current().Settings.AffinityPromptPrefixBytes = 8 << 10
+		sink := &recordingRequestLogSink{}
+		handler.requestLogSink = sink
+		engine := newAffinityTestEngine(t, handler)
+
+		serveAffinityRequest(t, engine, bodyA)
+		serveAffinityRequest(t, engine, bodyB)
+		serveAffinityRequest(t, engine, bodyA)
+		serveAffinityRequest(t, engine, bodyB)
+		assertAffinityHits(t, sink.snapshot(), []bool{false, false, true, true})
+		assertAffinityAttemptKeys(t, forwarder.inputs, []string{"sk-one", "sk-two", "sk-one", "sk-two"})
+		if forwarder.inputs[0].ContinuityKey == forwarder.inputs[1].ContinuityKey {
+			t.Fatal("expected distinct continuity keys with 8KB prefix limit")
+		}
+	})
 }

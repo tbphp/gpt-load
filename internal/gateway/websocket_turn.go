@@ -195,6 +195,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		reject(reasonInvalidProtocolRequest)
 		return
 	}
+	refreshPromptAffinityPrefix(snapshot, protocol.OpenAIResponses, turn.body, &original.metadata)
 	model := *original.metadata.Model
 	recorder.setClientModel(model)
 	recorder.startTiming()

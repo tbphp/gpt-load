@@ -62,6 +62,7 @@ export const zhCN = {
     affinity_enabled: '请求亲和',
     affinity_ttl: '亲和有效期',
     affinity_capacity: '亲和缓存容量',
+    affinity_prompt_prefix_bytes: '亲和提示词前缀长度',
     empty_response_retry: '空回检测',
     responses_websocket_enabled: 'Responses WebSocket',
     proxy_config: '上游代理',
@@ -93,6 +94,8 @@ export const zhCN = {
     affinity_enabled: '复用上次命中的路由目标；分组可单独覆盖。',
     affinity_ttl: '亲和记录的默认保留时长。',
     affinity_capacity: '最多保留的亲和记录数，范围为 1–1,000,000。',
+    affinity_prompt_prefix_bytes:
+      '首条 system 与 user 消息分别参与亲和哈希的字节上限，范围为 1–1,048,576（默认 4096）。',
     responses_websocket_enabled: '关闭会断开受影响的 WebSocket 连接并中断生成，HTTP/SSE 不受影响。',
     empty_response_retry:
       '仅流式对话生效。上游正常结束却没有任何产出时换下一个候选重试，不冷却也不拉黑凭据；预热与会话续接请求不参与判定。',
@@ -244,6 +247,7 @@ export const enUS = {
     affinity_enabled: 'Request affinity',
     affinity_ttl: 'Affinity lifetime',
     affinity_capacity: 'Affinity cache capacity',
+    affinity_prompt_prefix_bytes: 'Prompt prefix bytes',
     empty_response_retry: 'Empty response detection',
     responses_websocket_enabled: 'Responses WebSocket',
     proxy_config: 'Upstream proxy',
@@ -279,6 +283,8 @@ export const enUS = {
       'The decision model selects a preset; existing scheduling chooses the Group and credential.',
     affinity_ttl: 'Default lifetime of affinity records.',
     affinity_capacity: 'Maximum affinity records, from 1 to 1,000,000.',
+    affinity_prompt_prefix_bytes:
+      'Per-role byte limit for initial system and user messages hashed into affinity keys, from 1 to 1,048,576 (default 4096).',
     responses_websocket_enabled:
       'Disabling disconnects affected WebSocket sessions and interrupts generation. HTTP/SSE is unaffected.',
     empty_response_retry:
@@ -436,6 +442,7 @@ export const jaJP = {
     affinity_enabled: 'リクエスト親和性',
     affinity_ttl: '親和性の有効期間',
     affinity_capacity: '親和性キャッシュ容量',
+    affinity_prompt_prefix_bytes: 'プロンプト接頭辞バイト数',
     empty_response_retry: '空応答の検出',
     responses_websocket_enabled: 'Responses WebSocket',
     proxy_config: '上流プロキシ',
@@ -470,6 +477,8 @@ export const jaJP = {
     auto_model: '判定モデルがプリセットを選び、既存の経路がグループと認証情報を選択します。',
     affinity_ttl: '親和性レコードの既定保持時間。',
     affinity_capacity: '親和性レコードの上限。1～1,000,000 件。',
+    affinity_prompt_prefix_bytes:
+      '親和性ハッシュに含める先頭 system/user メッセージのバイト上限。1～1,048,576（既定 4096）。',
     responses_websocket_enabled:
       '無効にすると対象の WebSocket 接続を切断し生成を中断します。HTTP/SSE には影響しません。',
     empty_response_retry:

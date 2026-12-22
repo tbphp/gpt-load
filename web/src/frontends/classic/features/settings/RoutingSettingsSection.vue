@@ -17,6 +17,7 @@ import ErrorRulesEditor from '@/components/config/ErrorRulesEditor.vue'
 import {
   createSettingsDraft,
   isValidAffinityCapacity,
+  isValidAffinityPromptPrefixBytes,
   isValidTimeout,
   setSettingsOverride,
   type SettingsDraft,
@@ -32,7 +33,7 @@ const emit = defineEmits<{
   change: [change: SettingsDraftChange]
 }>()
 const { locale, t } = useI18n()
-const numericKeys = ['affinity_ttl', 'affinity_capacity'] as const
+const numericKeys = ['affinity_ttl', 'affinity_capacity', 'affinity_prompt_prefix_bytes'] as const
 const routeStrategyOptions = computed<SegmentedControlOption[]>(() =>
   routeStrategies.map((value) => ({
     value,
@@ -105,7 +106,9 @@ function numberFieldError(key: (typeof numericKeys)[number]): string | undefined
   const valid =
     key === 'affinity_ttl'
       ? isValidTimeout(props.draft.values[key])
-      : isValidAffinityCapacity(props.draft.values[key])
+      : key === 'affinity_capacity'
+        ? isValidAffinityCapacity(props.draft.values[key])
+        : isValidAffinityPromptPrefixBytes(props.draft.values[key])
   return valid ? undefined : t(`settings.affinity.${key}Error`)
 }
 
@@ -189,7 +192,7 @@ function setErrorRules(value: ErrorRule[]): void {
         :action-label="actionLabel(key)"
         :overridden="hasOverride(key)"
         :pending-restore="isPendingRestore(key)"
-        :divided="key !== 'affinity_capacity'"
+        :divided="key !== 'affinity_prompt_prefix_bytes'"
         :disabled="disabled"
         @toggle="toggleOverride(key)"
       >

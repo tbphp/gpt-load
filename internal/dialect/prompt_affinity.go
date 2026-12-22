@@ -9,7 +9,11 @@ import (
 	"gpt-load/internal/protocol"
 )
 
-const maxPromptAffinityRoleBytes = 4 << 10
+const (
+	// DefaultPromptAffinityRoleBytes is the default per-role prefix byte limit for prompt affinity hashing.
+	DefaultPromptAffinityRoleBytes = 4 << 10
+	maxPromptAffinityRoleBytes     = DefaultPromptAffinityRoleBytes
+)
 
 type promptAffinityRoot struct {
 	Messages               []promptAffinityMessage `json:"messages"`
@@ -41,6 +45,19 @@ type canonicalPromptAffinityPrefix struct {
 }
 
 func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, body []byte) []byte {
+	return InspectPromptAffinityPrefix(clientProtocol, body, DefaultPromptAffinityRoleBytes)
+}
+
+// InspectPromptAffinityPrefix extracts a canonical prompt-prefix payload bounded
+// by maxRoleBytes per role. Non-positive limits fall back to DefaultPromptAffinityRoleBytes.
+func InspectPromptAffinityPrefix(
+	clientProtocol protocol.Protocol,
+	body []byte,
+	maxRoleBytes int,
+) []byte {
+	if maxRoleBytes <= 0 {
+		maxRoleBytes = DefaultPromptAffinityRoleBytes
+	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil
 	}
@@ -83,8 +100,8 @@ func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, body []byte) 
 		return nil
 	}
 
-	system = boundedPromptText(system, maxPromptAffinityRoleBytes)
-	user = boundedPromptText(user, maxPromptAffinityRoleBytes)
+	system = boundedPromptText(system, maxRoleBytes)
+	user = boundedPromptText(user, maxRoleBytes)
 	if len(user) == 0 {
 		return nil
 	}
