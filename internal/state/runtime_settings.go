@@ -35,6 +35,7 @@ const (
 	SettingEmptyResponseRetry               = "empty_response_retry"
 	SettingAffinityTTL                      = "affinity_ttl"
 	SettingAffinityCapacity                 = "affinity_capacity"
+	SettingAffinityPromptPrefixBytes        = "affinity_prompt_prefix_bytes"
 	SettingValidationInterval               = "validation_interval"
 	SettingRequestLogRetentionDays          = "request_log_retention_days"
 	SettingModelsDevAutoSyncEnabled         = "models_dev_auto_sync_enabled"
@@ -58,12 +59,14 @@ const (
 )
 
 const (
-	defaultRequestLogRetentionDays = 7
-	minRequestLogRetentionDays     = 1
-	maxRequestLogRetentionDays     = 365
-	defaultAffinityCapacity        = 10_000
-	maxAffinityCapacity            = 1_000_000
-	maxJSONSafeInteger             = int64(1<<53 - 1)
+	defaultRequestLogRetentionDays   = 7
+	minRequestLogRetentionDays       = 1
+	maxRequestLogRetentionDays       = 365
+	defaultAffinityCapacity          = 10_000
+	maxAffinityCapacity              = 1_000_000
+	defaultAffinityPromptPrefixBytes = 4 << 10
+	maxAffinityPromptPrefixBytes     = 1 << 20
+	maxJSONSafeInteger               = int64(1<<53 - 1)
 )
 
 type RuntimeSettings struct {
@@ -86,6 +89,7 @@ type RuntimeSettings struct {
 	EmptyResponseRetry               bool
 	AffinityTTL                      time.Duration
 	AffinityCapacity                 int
+	AffinityPromptPrefixBytes        int
 	ValidationInterval               time.Duration
 	RequestLogRetentionDays          int
 	ModelsDevAutoSyncEnabled         bool
@@ -121,6 +125,7 @@ func DefaultRuntimeSettings() RuntimeSettings {
 		EmptyResponseRetry:        false,
 		AffinityTTL:               time.Hour,
 		AffinityCapacity:          defaultAffinityCapacity,
+		AffinityPromptPrefixBytes: defaultAffinityPromptPrefixBytes,
 		ValidationInterval:        10 * time.Minute,
 		RequestLogRetentionDays:   defaultRequestLogRetentionDays,
 		ModelsDevAutoSyncEnabled:  true,
@@ -145,6 +150,7 @@ func IsRuntimeSettingKey(key string) bool {
 		SettingEmptyResponseRetry,
 		SettingAffinityTTL,
 		SettingAffinityCapacity,
+		SettingAffinityPromptPrefixBytes,
 		SettingValidationInterval,
 		SettingRequestLogRetentionDays,
 		SettingModelsDevAutoSyncEnabled:
@@ -269,6 +275,12 @@ func ResolveRuntimeSettings(settings config.Settings) (RuntimeSettings, error) {
 				return RuntimeSettings{}, err
 			}
 			resolved.AffinityCapacity = capacity
+		case SettingAffinityPromptPrefixBytes:
+			prefixBytes, err := wholeNumberInRange(key, value, 1, maxAffinityPromptPrefixBytes)
+			if err != nil {
+				return RuntimeSettings{}, err
+			}
+			resolved.AffinityPromptPrefixBytes = prefixBytes
 		case SettingValidationInterval:
 			seconds, err := positiveWholeSeconds(key, value)
 			if err != nil {
@@ -439,6 +451,9 @@ func ValidateRuntimeSetting(key string, value any) error {
 		return err
 	case SettingAffinityCapacity:
 		_, err := wholeNumberInRange(key, value, 1, maxAffinityCapacity)
+		return err
+	case SettingAffinityPromptPrefixBytes:
+		_, err := wholeNumberInRange(key, value, 1, maxAffinityPromptPrefixBytes)
 		return err
 	case SettingRequestLogRetentionDays:
 		_, err := wholeNumberInRange(

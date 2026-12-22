@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"gpt-load/internal/affinity"
+	"gpt-load/internal/dialect"
+	"gpt-load/internal/execution"
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/scheduler"
 	"gpt-load/internal/state"
@@ -14,6 +16,25 @@ type requestAffinity struct {
 	preferredCredentialID uint
 	continuityKey         string
 	kind                  string
+}
+
+func refreshPromptAffinityPrefix(
+	snapshot *state.ConfigSnapshot,
+	clientProtocol protocol.Protocol,
+	body []byte,
+	metadata *dialect.RequestMetadata,
+) {
+	if snapshot == nil || metadata == nil || len(body) == 0 {
+		return
+	}
+	limit := snapshot.Settings.AffinityPromptPrefixBytes
+	if limit <= 0 || limit == dialect.DefaultPromptAffinityRoleBytes {
+		return
+	}
+	if metadata.Operation == execution.OperationWebSearch || metadata.PreviousResponseID != "" {
+		return
+	}
+	metadata.AffinityPrefix = dialect.InspectPromptAffinityPrefix(clientProtocol, body, limit)
 }
 
 func (handler *Handler) resolveRequestAffinity(

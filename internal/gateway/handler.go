@@ -693,6 +693,7 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 			return
 		}
 	}
+	refreshPromptAffinityPrefix(snapshot, selectedRoute.Protocol, parsed.Body, &metadata)
 	query := scheduler.Query{
 		ClientProtocol:           selectedRoute.Protocol,
 		Operation:                metadata.Operation,

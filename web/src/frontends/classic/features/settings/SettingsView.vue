@@ -43,6 +43,7 @@ import SystemInfoSection from './SystemInfoSection.vue'
 import {
   createSettingsDraft,
   isValidAffinityCapacity,
+  isValidAffinityPromptPrefixBytes,
   isValidNonNegativeInteger,
   isValidRetention,
   isValidTimeout,
@@ -209,6 +210,8 @@ const invalidKeys = computed<RuntimeSettingKey[]>(() => {
       return !isValidRetention(current.values.request_log_retention_days)
     if (key === 'affinity_capacity')
       return !isValidAffinityCapacity(current.values.affinity_capacity)
+    if (key === 'affinity_prompt_prefix_bytes')
+      return !isValidAffinityPromptPrefixBytes(current.values.affinity_prompt_prefix_bytes)
     if (
       key === 'retry_count' ||
       key === 'blacklist_threshold' ||
@@ -334,7 +337,12 @@ function settingLabel(key: RuntimeSettingKey): string {
   if (key === 'jev') return t('jev.title')
   if (key === 'request_audit') return t('requestAudit.title')
   if (key === 'auto_model') return t('autoModel.title')
-  if (key === 'affinity_enabled' || key === 'affinity_ttl' || key === 'affinity_capacity')
+  if (
+    key === 'affinity_enabled' ||
+    key === 'affinity_ttl' ||
+    key === 'affinity_capacity' ||
+    key === 'affinity_prompt_prefix_bytes'
+  )
     return t(`settings.affinity.${key}`)
   if (key === 'request_log_retention_days') return t('settings.logs.retention')
   if (key === 'header_rules') return t('settings.headers.blockTitle')
@@ -362,6 +370,7 @@ function sectionForKey(key: RuntimeSettingKey): SettingsSection {
     key === 'affinity_enabled' ||
     key === 'affinity_ttl' ||
     key === 'affinity_capacity' ||
+    key === 'affinity_prompt_prefix_bytes' ||
     key === 'error_rules'
   )
     return 'routing'
