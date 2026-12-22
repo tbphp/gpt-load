@@ -450,6 +450,13 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 		handler.handleUsage(ginContext, requestContext)
 		return
 	}
+	if requestContext.selectedRoute.Kind != endpointModels {
+		requestContext.target, ok = takeRequestTarget(ginContext.Request.Header)
+		if !ok {
+			_ = handler.writeReason(ginContext, reasonInvalidRequestTarget.localized(ginContext.Request))
+			return
+		}
+	}
 	if requestContext.selectedRoute.Protocol == protocol.CodexLive {
 		handler.handleCodexLive(ginContext, requestContext)
 		return
@@ -673,12 +680,19 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 			handler.completeReason(ginContext, recorder, responseOwnershipMissing)
 			return
 		}
+		if !requestContext.target.matches(binding.GroupID, binding.CredentialID) {
+			handler.completeReason(ginContext, recorder, reasonRequestTargetConflict.localized(ginContext.Request))
+			return
+		}
 		boundAuto = binding.AutoSelection
 		autoQuery.AllowedCredentialRefs = map[uint]state.CredentialRef{binding.CredentialID: {
 			ID: binding.CredentialID, GroupID: binding.GroupID, IdentityGeneration: binding.IdentityGeneration,
 		}}
 	}
 	if _, automatic := snapshot.AutoModels.Lookup(model); automatic {
+		if autoQuery.AllowedCredentialRefs == nil {
+			autoQuery.AllowedCredentialRefs = requestContext.target.autoModelRefs(handler.registry, accessKey)
+		}
 		ctx := ginContext.Request.Context()
 		var failure *reason
 		parsed, metadata, recorder.autoDecision, failure = handler.prepareAutoModel(ctx, snapshot, accessKey, selectedDialect, parsed, metadata, boundAuto, func() *reason {
@@ -703,11 +717,7 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 		AccessKey:                accessKey,
 	}
 	candidateGroupIDs := scheduler.CandidateGroupIDsForQuery(snapshot, query)
-	capturedRefs := handler.registry.CaptureActiveCredentialRefs(candidateGroupIDs)
-	allowedCredentialRefs := make(map[uint]state.CredentialRef, len(capturedRefs))
-	for _, ref := range capturedRefs {
-		allowedCredentialRefs[ref.ID] = ref
-	}
+	allowedCredentialRefs := requestContext.target.capture(handler.registry, candidateGroupIDs)
 	recorder.setOperation(metadata.Operation)
 	recorder.setStream(metadata.Stream)
 	recorder.setReasoning(metadata.Reasoning)

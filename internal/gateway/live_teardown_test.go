@@ -58,7 +58,7 @@ func TestCodexLiveFailedDirectHangupCanBeRetried(t *testing.T) {
 	if client.ConnectionState() != webrtc.PeerConnectionStateConnected {
 		t.Fatal("test did not preserve direct media")
 	}
-	if _, claimed := handler.liveSessions.claim("rtc_1", 1); claimed {
+	if _, failure := handler.liveSessions.claim("rtc_1", 1, requestTarget{}); failure == nil {
 		t.Fatal("terminating session accepted control connection")
 	}
 	handler.liveSessions.setMaximum(1)

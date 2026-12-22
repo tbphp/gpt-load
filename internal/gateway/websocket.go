@@ -126,6 +126,7 @@ type websocketConnection struct {
 	handler     *Handler
 	conn        *websocket.Conn
 	request     *http.Request
+	target      requestTarget
 	keyID       uint
 	keyHash     string
 	ctx         context.Context
@@ -266,6 +267,7 @@ func (h *Handler) handleWebsocket(c *gin.Context, requestContext *dataPlaneReque
 	}
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	s := &websocketConnection{handler: h, conn: conn, request: c.Request.Clone(ctx), ctx: ctx, cancel: cancel, keyID: requestContext.accessKey.ID, write: make(chan struct{}, 1), bind: make(chan struct{}, 1), parents: make(map[string]websocketParent), accepting: true, bindingStopped: make(chan struct{}, 1)}
+	s.target = requestContext.target
 	for hash, key := range requestContext.snapshot.AccessKeysByHash {
 		if key.ID == s.keyID {
 			s.keyHash = hash

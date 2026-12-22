@@ -1,12 +1,14 @@
 package locales
 
-// MessagesZhCN contains Simplified Chinese control-plane translations.
+// MessagesZhCN contains Simplified Chinese translations.
 var MessagesZhCN = map[string]string{
 	"demo.restricted":                            "演示环境不支持此操作；真实上游调用、授权和网络探测已关闭",
 	"access_key.custom_invalid":                  "密钥最多 256 个字符，仅支持英文字母、数字和英文符号，不允许空白。",
 	"access_key.admin_conflict":                  "不能使用管理员密钥作为访问密钥。",
 	"access_key.exists":                          "此访问密钥已存在，请使用其他密钥。",
 	"common.success":                             "操作成功",
+	"gateway.invalid_request_target":             "分组 ID 和凭据 ID 请求头各只能指定一个十进制正整数。",
+	"gateway.request_target_conflict":            "指定的分组或凭据与当前会话绑定的目标冲突。",
 	"route.not_found":                            "路由不存在",
 	"route.method_not_allowed":                   "请求方法不被允许",
 	"bad_request":                                "请求错误",

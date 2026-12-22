@@ -147,17 +147,14 @@ func (handler *Handler) handleMistralRealtime(c *gin.Context, request *dataPlane
 // upgraded, and only the final 429 receives Retry-After.
 func (handler *Handler) dialMistralRealtime(ctx context.Context, c *gin.Context, request *dataPlaneRequestContext, recorder *requestRecorder, model, rawQuery string) (*websocket.Conn, string, func(), *reason) {
 	query := scheduler.Query{
-		ClientProtocol:        request.selectedRoute.Protocol,
-		Operation:             execution.OperationMistralRealtimeTranscription,
-		RouteRequirement:      execution.RouteRequirementNative,
-		ExternalModel:         &model,
-		AccessKey:             request.accessKey,
-		AllowedCredentialRefs: map[uint]state.CredentialRef{},
+		ClientProtocol:   request.selectedRoute.Protocol,
+		Operation:        execution.OperationMistralRealtimeTranscription,
+		RouteRequirement: execution.RouteRequirementNative,
+		ExternalModel:    &model,
+		AccessKey:        request.accessKey,
 	}
 	groups := scheduler.CandidateGroupIDsForQuery(request.snapshot, query)
-	for _, ref := range handler.registry.CaptureActiveCredentialRefs(groups) {
-		query.AllowedCredentialRefs[ref.ID] = ref
-	}
+	query.AllowedCredentialRefs = request.target.capture(handler.registry, groups)
 	iterator := scheduler.New(request.snapshot, handler.registry, query)
 	failure := reasonNoCandidate
 	var cooldownUntil time.Time

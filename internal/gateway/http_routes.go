@@ -15,6 +15,7 @@ const dataPlaneRequestContextKey = "gpt-load.data-plane.request-context"
 type dataPlaneRequestContext struct {
 	requestStarted  time.Time
 	selectedRoute   route
+	target          requestTarget
 	snapshot        *state.ConfigSnapshot
 	accessKey       state.AccessKeyView
 	authenticated   bool

@@ -142,12 +142,15 @@ func (store *liveSessions) watchAuthorization(call *liveCallSession) {
 	}
 }
 
-func (store *liveSessions) claim(id string, keyID uint) (*liveCallSession, bool) {
+func (store *liveSessions) claim(id string, keyID uint, target requestTarget) (*liveCallSession, *reason) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	call := store.calls[id]
 	if call == nil || call.keyID != keyID || call.attached || call.terminating {
-		return nil, false
+		return nil, &reasonLiveSession
+	}
+	if !target.matches(call.groupID, call.ref.ID) {
+		return nil, &reasonRequestTargetConflict
 	}
 	if call.reconnect != nil {
 		call.reconnect.Stop()
@@ -155,7 +158,7 @@ func (store *liveSessions) claim(id string, keyID uint) (*liveCallSession, bool)
 	}
 	call.reconnectGeneration++
 	call.attached = true
-	return call, true
+	return call, nil
 }
 
 func (store *liveSessions) lookup(id string, keyID uint) (*liveCallSession, bool) {
