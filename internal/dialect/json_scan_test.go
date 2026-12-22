@@ -104,3 +104,36 @@ func BenchmarkExtractTopLevelJSONStringLargeB64JSON(b *testing.B) {
 		}
 	}
 }
+
+func TestJSONScannerMaxNestingDepth(t *testing.T) {
+	t.Parallel()
+
+	// Exactly maxJSONNestingDepth total array containers succeeds.
+	atLimitArray := []byte(strings.Repeat("[", maxJSONNestingDepth) + `"ok"` + strings.Repeat("]", maxJSONNestingDepth))
+	var seen string
+	matched, valid := ScanImagesJSONStrings(atLimitArray, func(s string) bool {
+		seen = s
+		return s == "ok"
+	})
+	if !valid || !matched || seen != "ok" {
+		t.Fatalf("ScanImagesJSONStrings(depth=%d) = (matched=%t, valid=%t, seen=%q), want (true, true, ok)", maxJSONNestingDepth, matched, valid, seen)
+	}
+
+	// One level deeper than maxJSONNestingDepth is rejected.
+	overLimitArray := []byte(strings.Repeat("[", maxJSONNestingDepth+1) + `"ok"` + strings.Repeat("]", maxJSONNestingDepth+1))
+	if matched, valid := ScanImagesJSONStrings(overLimitArray, nil); valid || matched {
+		t.Fatalf("ScanImagesJSONStrings(depth=%d) = (matched=%t, valid=%t), want (false, false)", maxJSONNestingDepth+1, matched, valid)
+	}
+
+	// Top-level object counts as depth 1, so maxJSONNestingDepth-1 nested arrays succeeds and maxJSONNestingDepth nested arrays fails.
+	okNested := []byte(`{"a":` + strings.Repeat("[", maxJSONNestingDepth-1) + `1` + strings.Repeat("]", maxJSONNestingDepth-1) + `,"model":"gpt-image-1"}`)
+	model, present, err := ExtractTopLevelJSONString(okNested, "model")
+	if err != nil || !present || model != "gpt-image-1" {
+		t.Fatalf("ExtractTopLevelJSONString(at limit) = (%q, %t, %v), want (gpt-image-1, true, nil)", model, present, err)
+	}
+
+	tooDeepNested := []byte(`{"a":` + strings.Repeat("[", maxJSONNestingDepth) + `1` + strings.Repeat("]", maxJSONNestingDepth) + `,"model":"gpt-image-1"}`)
+	if _, _, err := ExtractTopLevelJSONString(tooDeepNested, "model"); err == nil {
+		t.Fatal("ExtractTopLevelJSONString(over limit) error = nil, want error")
+	}
+}

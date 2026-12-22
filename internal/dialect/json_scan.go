@@ -8,7 +8,12 @@ import (
 	"fmt"
 )
 
-var errInvalidJSONSyntax = errors.New("invalid JSON")
+const maxJSONNestingDepth = 10000
+
+var (
+	errInvalidJSONSyntax = errors.New("invalid JSON")
+	errExceedsMaxDepth   = errors.New("exceeded max depth")
+)
 
 // ExtractTopLevelJSONString validates that body is a single JSON object and
 // returns the string value of a top-level field without allocating memory for
@@ -64,7 +69,7 @@ func scanTopLevelJSONObject(
 	body []byte,
 	onField func(keyRaw []byte, keyHasEscape bool, valStart, valEnd int) error,
 ) error {
-	s := jsonScanner{src: body}
+	s := jsonScanner{src: body, depth: 1}
 	s.skipWS()
 	if s.pos >= len(s.src) || s.src[s.pos] != '{' {
 		return fmt.Errorf("decode JSON object")
@@ -145,8 +150,21 @@ func jsonKeyMatches(keyRaw []byte, hasEscape bool, target string) bool {
 }
 
 type jsonScanner struct {
-	src []byte
-	pos int
+	src   []byte
+	pos   int
+	depth int
+}
+
+func (s *jsonScanner) enterContainer() error {
+	s.depth++
+	if s.depth > maxJSONNestingDepth {
+		return errExceedsMaxDepth
+	}
+	return nil
+}
+
+func (s *jsonScanner) leaveContainer() {
+	s.depth--
 }
 
 func (s *jsonScanner) skipWS() {
@@ -266,6 +284,11 @@ func (s *jsonScanner) scanString() (start int, end int, hasEscape bool, err erro
 }
 
 func (s *jsonScanner) scanObject() error {
+	if err := s.enterContainer(); err != nil {
+		return err
+	}
+	defer s.leaveContainer()
+
 	s.pos++ // '{'
 	s.skipWS()
 	if s.pos < len(s.src) && s.src[s.pos] == '}' {
@@ -303,6 +326,11 @@ func (s *jsonScanner) scanObject() error {
 }
 
 func (s *jsonScanner) scanArray() error {
+	if err := s.enterContainer(); err != nil {
+		return err
+	}
+	defer s.leaveContainer()
+
 	s.pos++ // '['
 	s.skipWS()
 	if s.pos < len(s.src) && s.src[s.pos] == ']' {
@@ -421,6 +449,11 @@ func (s *jsonScanner) scanImagesValue(skipString bool, match func(string) bool) 
 		}
 		return match(str), nil
 	case '{':
+		if err := s.enterContainer(); err != nil {
+			return false, err
+		}
+		defer s.leaveContainer()
+
 		s.pos++
 		s.skipWS()
 		if s.pos < len(s.src) && s.src[s.pos] == '}' {
@@ -459,6 +492,11 @@ func (s *jsonScanner) scanImagesValue(skipString bool, match func(string) bool) 
 			}
 		}
 	case '[':
+		if err := s.enterContainer(); err != nil {
+			return false, err
+		}
+		defer s.leaveContainer()
+
 		s.pos++
 		s.skipWS()
 		if s.pos < len(s.src) && s.src[s.pos] == ']' {
