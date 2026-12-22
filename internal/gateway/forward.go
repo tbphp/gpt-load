@@ -28,8 +28,11 @@ import (
 // ForwardInput is the frozen logical-attempt input shared by the gateway
 // orchestrator and the provider-neutral execution adapter.
 type ForwardInput struct {
-	Dialect               dialect.Dialect
-	ObserveUsage          bool
+	Dialect      dialect.Dialect
+	ObserveUsage bool
+	// 请求头绑定当前凭据，不能放进同组重试复用的 ParsedRequest。
+	upstreamHeaders       http.Header
+	credentialMeta        map[string]string
 	Group                 state.GroupView
 	APIKey                string
 	CredentialSecrets     []string

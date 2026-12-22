@@ -87,6 +87,7 @@ func TestDownloadAllAPIKeysPreservesStructuredCredentials(t *testing.T) {
 		{"azure", channel.AzureOpenAI, `{"endpoint":"https://resource.openai.azure.com"}`, `{"tenant_id":"tenant","client_secret":"synthetic-secret","client_id":"client"}`},
 		{"bedrock", channel.AWSBedrock, `{"region":"us-east-1"}`, `{"access_key":"synthetic-access","secret_key":"synthetic-secret","session_token":"synthetic-session"}`},
 		{"vertex", channel.GoogleVertex, `{}`, `{"service_account_json":"{\"type\":\"service_account\",\"project_id\":\"project-one\",\"client_email\":\"svc@example.iam.gserviceaccount.com\",\"private_key\":\"synthetic-private\\nkey\"}"}`},
+		{"metadata", channel.OpenAI, `{}`, `{"api_key":"synthetic-key","meta":{"account":"synthetic-account"}}`},
 		{"multiline_key", channel.OpenAI, `{}`, `{"api_key":"synthetic-line-one\nline-two"}`},
 		{"json_prefix_key", channel.OpenAI, `{}`, `{"api_key":"{synthetic-key}"}`},
 	}

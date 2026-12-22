@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialVariable } from '@shared/api-key-credential'
 import { isValidGroupPriority } from '@shared/group-priority'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import AppSelect from '@/components/ui/AppSelect.vue'
@@ -1059,7 +1060,12 @@ onBeforeUnmount(() => {
           <section id="settings-parameters" class="group-settings__section">
             <header>
               <h3>{{ t('group.settings.sections.parameters') }}</h3>
-              <p>{{ t('group.settings.parameterOverrides.description') }}</p>
+              <p>
+                {{ t('group.settings.parameterOverrides.description') }}
+                <template v-if="draft.connection_type === 'api_key'">{{
+                  t('group.settings.credentialVariableHint', { variable: credentialVariable })
+                }}</template>
+              </p>
             </header>
             <ParameterOverrideRulesEditor
               :key="parameterOverridesEditorRevision"
@@ -1092,7 +1098,14 @@ onBeforeUnmount(() => {
           <section id="settings-headers" class="group-settings__section">
             <SettingBlock
               :title="t('group.settings.sections.headers')"
-              :help="t('group.settings.headers.description')"
+              :help="
+                [
+                  t('group.settings.headers.description'),
+                  ...(draft.connection_type === 'api_key'
+                    ? [t('group.settings.credentialVariableHint', { variable: credentialVariable })]
+                    : []),
+                ].join(' ')
+              "
               :meta="headerSummary()"
               :source-label="
                 headerRulesOverridden

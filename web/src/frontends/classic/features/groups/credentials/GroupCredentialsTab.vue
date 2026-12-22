@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialText } from '@shared/api-key-credential'
 import {
   ChevronDown,
   CircleCheck,
@@ -584,8 +585,7 @@ async function resolveCopyValue(id: number): Promise<string> {
   const controller = copyControllers.create()
   try {
     const result = await revealCredential(client, props.groupId, id, controller.signal)
-    const values = Object.values(result.credential)
-    return values.length === 1 ? values[0] : JSON.stringify(result.credential)
+    return credentialText(result.credential)
   } finally {
     copyControllers.release(controller)
   }

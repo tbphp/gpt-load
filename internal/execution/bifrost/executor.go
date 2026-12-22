@@ -1369,7 +1369,7 @@ func directKeyForAttempt(
 		Models: schemas.WhiteList{"*"},
 		Weight: 1,
 	}
-	secrets := credentialSecrets(credential)
+	secrets := credential.SecretValues()
 	apiKey, _ := credential.Value("api_key")
 	switch providerKind {
 	case channel.ProviderOpenAI, channel.ProviderAnthropic, channel.ProviderGemini, channel.ProviderMultiProtocolGateway,
@@ -1507,44 +1507,6 @@ func appendUniqueString(values []string, value string) []string {
 		}
 	}
 	return append(values, value)
-}
-
-func credentialSecrets(credential channel.Credential) []string {
-	fields := []string{
-		"api_key", "client_id", "client_secret", "tenant_id", "access_key", "secret_key",
-		"session_token", "role_arn", "external_id", "session_name", "service_account_json",
-	}
-	seen := make(map[string]struct{}, len(fields))
-	result := make([]string, 0, len(fields))
-	appendSecret := func(value string) {
-		if value == "" {
-			return
-		}
-		if _, exists := seen[value]; exists {
-			return
-		}
-		seen[value] = struct{}{}
-		result = append(result, value)
-	}
-	for _, field := range fields {
-		value, ok := credential.Value(field)
-		if !ok {
-			continue
-		}
-		appendSecret(value)
-		if field == "service_account_json" {
-			var object map[string]json.RawMessage
-			if json.Unmarshal([]byte(value), &object) == nil {
-				for _, nestedField := range []string{"private_key", "private_key_id", "client_email"} {
-					var nested string
-					if json.Unmarshal(object[nestedField], &nested) == nil {
-						appendSecret(nested)
-					}
-				}
-			}
-		}
-	}
-	return result
 }
 
 type proxyErrorPolicyKey struct{}

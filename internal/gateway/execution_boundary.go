@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,6 +15,7 @@ import (
 
 type normalizedCredential struct {
 	apiKey  string
+	meta    map[string]string
 	payload []byte
 	secrets []string
 }
@@ -57,52 +56,10 @@ func normalizeChannelCredential(
 	if err != nil {
 		return normalizedCredential{}, fmt.Errorf("validate credential: %w", err)
 	}
-	payload := bytes.Clone(validated.CanonicalJSON())
 	apiKey, _ := validated.Value("api_key")
 	return normalizedCredential{
-		apiKey: apiKey, payload: payload, secrets: credentialSecretValues(payload),
+		apiKey: apiKey, meta: validated.Metadata(), payload: validated.CanonicalJSON(), secrets: validated.SecretValues(),
 	}, nil
-}
-
-func credentialSecretValues(payload []byte) []string {
-	var values map[string]string
-	if json.Unmarshal(payload, &values) != nil {
-		return nil
-	}
-	fields := []string{
-		"api_key", "client_id", "client_secret", "tenant_id", "access_key", "secret_key",
-		"session_token", "role_arn", "external_id", "session_name", "service_account_json",
-	}
-	seen := make(map[string]struct{}, len(fields))
-	result := make([]string, 0, len(fields))
-	appendValue := func(value string) {
-		if value == "" {
-			return
-		}
-		if _, exists := seen[value]; exists {
-			return
-		}
-		seen[value] = struct{}{}
-		result = append(result, value)
-	}
-	for _, field := range fields {
-		value := values[field]
-		appendValue(value)
-		if field != "service_account_json" || value == "" {
-			continue
-		}
-		var nested map[string]json.RawMessage
-		if json.Unmarshal([]byte(value), &nested) != nil {
-			continue
-		}
-		for _, nestedField := range []string{"private_key", "private_key_id", "client_email"} {
-			var nestedValue string
-			if json.Unmarshal(nested[nestedField], &nestedValue) == nil {
-				appendValue(nestedValue)
-			}
-		}
-	}
-	return result
 }
 
 func judgeUpstreamResult(

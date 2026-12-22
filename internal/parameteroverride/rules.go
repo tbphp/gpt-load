@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpt-load/internal/credentialmeta"
 	"gpt-load/internal/execution"
 	"gpt-load/internal/protocol"
 )
@@ -32,8 +33,9 @@ var ErrBodyTooLarge = errors.New("overridden request body exceeds size limit")
 
 type rule struct {
 	compiledMatch
-	set    map[string]any
-	remove [][]string
+	usesMetadata bool
+	set          map[string]any
+	remove       [][]string
 }
 
 // Rules is an immutable compiled ordered rule set.
@@ -101,7 +103,7 @@ func compileRule(raw map[string]json.RawMessage) (rule, int, error) {
 		if err := decodeJSON(rawSet, &entry.set); err != nil || entry.set == nil {
 			return rule{}, 0, fmt.Errorf("set must be a JSON object")
 		}
-		if err := validateSetValue(entry.set, 1); err != nil {
+		if err := entry.validateSetValue(entry.set, 1); err != nil {
 			return rule{}, 0, err
 		}
 		for key := range entry.set {
@@ -295,6 +297,7 @@ func (rules Rules) Clone() Rules {
 	for index, entry := range rules.entries {
 		cloned.entries[index] = rule{
 			compiledMatch: entry.compiledMatch,
+			usesMetadata:  entry.usesMetadata,
 			set:           cloneObject(entry.set),
 			remove:        clonePointers(entry.remove),
 		}
@@ -320,12 +323,42 @@ func (rules Rules) ApplyWithLimit(
 	body []byte,
 	maxBytes int64,
 ) ([]byte, bool, error) {
+	return rules.ApplyWithMetadata(clientProtocol, operation, clientModel, body, maxBytes, nil)
+}
+
+// UsesMetadata 为真时，不能在同一分组不同凭据之间复用已生成的请求体。
+func (rules Rules) UsesMetadata() bool {
+	for _, entry := range rules.entries {
+		if entry.usesMetadata {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyWithMetadata 只替换命中规则 set 中的字符串值，不处理请求原文、键名或删除路径。
+func (rules Rules) ApplyWithMetadata(
+	clientProtocol protocol.Protocol,
+	operation execution.Operation,
+	clientModel string,
+	body []byte,
+	maxBytes int64,
+	meta map[string]string,
+) ([]byte, bool, error) {
 	if rules.Empty() || !supports(clientProtocol, operation) {
 		return body, false, nil
 	}
+	budget := maxConfigBytes
 	matched := make([]rule, 0, len(rules.entries))
 	for _, entry := range rules.entries {
 		if entry.matches(clientProtocol, clientModel) {
+			if entry.usesMetadata {
+				// 编译后的规则由并发请求共享，替换只作用于本次尝试的深拷贝。
+				entry.set = cloneObject(entry.set)
+				if _, err := expandSetValue(entry.set, meta, &budget); err != nil {
+					return nil, false, err
+				}
+			}
 			matched = append(matched, entry)
 		}
 	}
@@ -380,6 +413,30 @@ func (rules Rules) ApplyWithLimit(
 		return nil, false, fmt.Errorf("encode overridden request body: %w", err)
 	}
 	return encoded.body, true, nil
+}
+
+func expandSetValue(value any, meta map[string]string, budget *int) (any, error) {
+	switch typed := value.(type) {
+	case string:
+		return credentialmeta.Expand(typed, meta, nil, budget)
+	case map[string]any:
+		for name, item := range typed {
+			expanded, err := expandSetValue(item, meta, budget)
+			if err != nil {
+				return nil, err
+			}
+			typed[name] = expanded
+		}
+	case []any:
+		for i, item := range typed {
+			expanded, err := expandSetValue(item, meta, budget)
+			if err != nil {
+				return nil, err
+			}
+			typed[i] = expanded
+		}
+	}
+	return value, nil
 }
 
 func supports(clientProtocol protocol.Protocol, operation execution.Operation) bool {
@@ -482,7 +539,7 @@ func forbiddenRootField(value string) bool {
 	return false
 }
 
-func validateSetValue(value any, depth int) error {
+func (entry *rule) validateSetValue(value any, depth int) error {
 	if depth > maxJSONDepth {
 		return fmt.Errorf("set exceeds maximum JSON depth %d", maxJSONDepth)
 	}
@@ -492,15 +549,20 @@ func validateSetValue(value any, depth int) error {
 			if key == "" {
 				return fmt.Errorf("set contains an empty object field name")
 			}
-			if err := validateSetValue(nested, depth+1); err != nil {
+			if err := entry.validateSetValue(nested, depth+1); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for _, nested := range typed {
-			if err := validateSetValue(nested, depth+1); err != nil {
+			if err := entry.validateSetValue(nested, depth+1); err != nil {
 				return err
 			}
+		}
+	case string:
+		if strings.Contains(typed, credentialmeta.Prefix) {
+			entry.usesMetadata = true
+			return credentialmeta.Validate(typed)
 		}
 	case json.Number:
 		if err := validateJSONNumber(typed); err != nil {

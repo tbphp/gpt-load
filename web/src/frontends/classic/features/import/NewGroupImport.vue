@@ -221,7 +221,7 @@ let discoveryRequestIdentity = 0
 let discoveryPanelRun = false
 let componentActive = true
 
-const credentialAnalysis = computed(() => analyzeCredentials(draft.credentials, draft.channel_id))
+const credentialAnalysis = computed(() => analyzeCredentials(draft.credentials))
 const readyStages = computed(() =>
   draft.staged_credentials.filter(({ status }) => status === 'ready'),
 )

@@ -1,3 +1,4 @@
+import { type RevealedCredential } from '@shared/api-key-credential'
 import type { CodexLiveMode } from '@shared/codex-live'
 import type { ErrorRule } from '@shared/error-rules'
 import type { ProtocolValue } from './protocols'
@@ -347,7 +348,7 @@ export interface CredentialDetailDto {
 
 export interface CredentialRevealDto {
   credential_id: number
-  credential: Record<string, string>
+  credential: RevealedCredential
   revealed_at_ms: number
 }
 

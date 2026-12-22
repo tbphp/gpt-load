@@ -299,6 +299,9 @@ func (s *Service) credentialValidationError(
 }
 
 func (s *Service) safeCredentialValidationField(channelID channel.ID, field string) string {
+	if field == "credential.meta" {
+		return field
+	}
 	if field == "credential" || s == nil || s.channelRegistry == nil {
 		return "credential"
 	}
