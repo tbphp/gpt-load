@@ -37,6 +37,7 @@ func (r *CredentialRegistry) SetQuotaCooldown(ref CredentialRef, model string, u
 		entry.QuotaModelCooldowns = make(map[string]time.Time)
 	}
 	entry.QuotaModelCooldowns[model] = until
+	r.scheduling.markPending(entry.ID)
 	return true, true
 }
 
