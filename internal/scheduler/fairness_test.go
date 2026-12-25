@@ -140,6 +140,20 @@ func TestFairnessLifecycleRetainsOrCalibratesProgress(t *testing.T) {
 				t.Fatal("clear cooldown failed")
 			}
 		}, true},
+		{"model cooldown expiry", func(t *testing.T, r *state.CredentialRegistry) {
+			ref, _ := r.CredentialRef(12)
+			past := time.Now().Add(-time.Hour)
+			if _, changed := r.SetModelCooldown(ref, "gpt-4o", past.Add(time.Minute), past); !changed {
+				t.Fatal("model cooldown not recorded")
+			}
+		}, true},
+		{"quota model cooldown expiry", func(t *testing.T, r *state.CredentialRegistry) {
+			ref, _ := r.CredentialRef(12)
+			past := time.Now().Add(-time.Hour)
+			if _, changed := r.SetQuotaCooldown(ref, "gpt-4o", past.Add(time.Minute), past); !changed {
+				t.Fatal("quota model cooldown not recorded")
+			}
+		}, true},
 		{"identity replacement", func(t *testing.T, r *state.CredentialRegistry) {
 			if err := r.ApplyCredentialImport(1, []state.CredentialEntry{{ID: 12, GroupID: 1, Version: 2, IdentityGeneration: 2,
 				Status: state.CredentialStatusActive, Fingerprint: "new-account", EncryptedValue: "cipher-new"}}); err != nil {

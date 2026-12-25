@@ -112,6 +112,15 @@ func (s *SchedulingState) syncCredentialLocked(view CredentialRuntimeView) {
 	m.suspended, m.cooldownUntil = suspended, view.CooldownUntil
 }
 
+// markPending 记录模型级冷却事件；冷却期间该模型不选此凭据，恢复时按分组前沿入场，不追赶旧欠额。
+func (s *SchedulingState) markPending(id uint) {
+	s.WithLock(func(d *SchedulingLedger) {
+		if m := d.Members[id]; m != nil {
+			m.Pending = true
+		}
+	})
+}
+
 func (s *SchedulingState) SyncCredential(view CredentialRuntimeView) {
 	s.WithLock(func(*SchedulingLedger) { s.syncCredentialLocked(view) })
 }

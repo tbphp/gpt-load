@@ -25,6 +25,7 @@ func (r *CredentialRegistry) SetModelCooldown(ref CredentialRef, model string, u
 		entry.ModelCooldowns = make(map[string]time.Time)
 	}
 	entry.ModelCooldowns[model] = until
+	r.scheduling.markPending(entry.ID)
 	return true, true
 }
 
