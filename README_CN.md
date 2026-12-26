@@ -44,6 +44,10 @@
 <td><strong>OfoxAI：一个平台，连接文本、图像与视频 AI</strong><br>OfoxAI 是统一的 AI API 平台，汇集多家文本、图像和视频模型，支持 OpenAI 兼容接口及 Anthropic、Gemini 原生接口。开发者可通过一个平台为 AI 应用、智能体和内容创作接入模型，按任务选择合适的能力。 <a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=gpt_load" target="_blank" rel="noopener noreferrer">探索 OfoxAI 模型与 API →</a></td>
 </tr>
 <tr>
+<td width="180"><a href="https://apihot.ai/r/oqoshr8Ce7CC1KfA" target="_blank" rel="sponsored noopener noreferrer"><img src="./screenshot/apihot-sponsor.jpg" alt="APIHot" width="150"></a></td>
+<td><strong>APIHot｜一站式多模态 AI API 服务平台</strong><br>APIHot 提供高性价比的 AI 文本、图像及视频生成服务，一套 API 即可接入多款主流 AI 模型。Seedance、HappyWan 等热门视频生成模型享有极具竞争力的价格，特别适合 AI 短剧、AI 漫剧及规模化视频制作。<br>🎬 Seedance 2.5 — 480p 视频生成 $0.091295/秒起，会员阶梯定价低至 $0.082175/秒。<br>从角色设计、分镜生图到视频生成，帮助创作者降低制作成本，让同样的预算创造更多优质内容。<a href="https://apihot.ai/r/oqoshr8Ce7CC1KfA" target="_blank" rel="sponsored noopener noreferrer">立即体验 →（apihot.ai）</a></td>
+</tr>
+<tr>
 <td width="180"><a href="https://go.apimart.ai/gh-gpt-load"><img src="./screenshot/apimart.png" alt="APIMart" width="150"></a></td>
 <td>感谢 APIMart 赞助了本项目！APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费，通过<a href="https://go.apimart.ai/gh-gpt-load">此注册链接</a>注册即可开用。</td>
 </tr>

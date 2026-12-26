@@ -44,6 +44,10 @@ API キー、サブスクリプションアカウント、トラフィック制�
 <td><strong>OfoxAI：テキスト・画像・動画 AI を一つのプラットフォームで</strong><br>OfoxAI は、複数のプロバイダーのテキスト・画像・動画モデルを集約する AI API プラットフォームです。OpenAI 互換 API と Anthropic・Gemini のネイティブ API に対応。開発者は一つのプラットフォームから AI アプリ、エージェント、コンテンツ制作向けのモデルを利用し、タスクに合った機能を選べます。 <a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=gpt_load" target="_blank" rel="noopener noreferrer">OfoxAI のモデルと API を見る →</a></td>
 </tr>
 <tr>
+<td width="180"><a href="https://apihot.ai/r/oqoshr8Ce7CC1KfA" target="_blank" rel="sponsored noopener noreferrer"><img src="./screenshot/apihot-sponsor.jpg" alt="APIHot" width="150"></a></td>
+<td><strong>APIHot｜オールインワンのマルチモーダル AI API プラットフォーム</strong><br>APIHot なら、一つの API で複数の主要 AI モデルを使い、テキスト、画像、動画を低コストで生成できます。Seedance や HappyWan などの人気動画生成モデルも手頃な料金で利用でき、AI ショートドラマやモーションコミックの制作、動画の大量生成に適しています。<br>🎬 Seedance 2.5 — 480p 動画の生成は 1 秒あたり $0.091295 から。会員向けの段階料金では、1 秒あたり最低 $0.082175 です。<br>キャラクターデザインから絵コンテ用の画像生成、動画生成まで、制作コストを抑えながら、同じ予算でより多くの質の高い作品を生み出せます。<a href="https://apihot.ai/r/oqoshr8Ce7CC1KfA" target="_blank" rel="sponsored noopener noreferrer">今すぐ試す →</a></td>
+</tr>
+<tr>
 <td width="180"><a href="https://go.apimart.ai/gh-gpt-load"><img src="./screenshot/apimart.png" alt="APIMart" width="150"></a></td>
 <td>APIMartによる本プロジェクトへのスポンサー支援に感謝します！APIMartはAI画像・動画生成に特化した低価格APIプラットフォームで、GPT-Image-2は1枚$0.006から、1ドルで160枚以上の画像を生成できます。画像と動画の両方に対応する1つの非同期APIで、タスクを送信してIDを取得し、ポーリングまたはコールバックで結果を取得できます。数万枚規模の一括処理でもタイムアウトせず、モデルを切り替えてもコードを変更する必要はありません。従量課金制で月額料金は不要です。<a href="https://go.apimart.ai/gh-gpt-load">こちらの登録リンク</a>から登録して、すぐにご利用いただけます。</td>
 </tr>
