@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -229,6 +230,148 @@ func TestFairnessConcurrentAllocationsAreAtomic(t *testing.T) {
 	}
 	if counts[11] != 300 || counts[12] != 300 {
 		t.Fatalf("concurrent distribution=%v", counts)
+	}
+}
+
+// 模型级冷却的凭据仍可服务其他模型，新成员的入场前沿必须继续包含它。
+func TestFairnessModelCooldownKeepsNewMemberFrontier(t *testing.T) {
+	r := newFairnessRegistry(t)
+	snapshot := schedulerSnapshot()
+	for range 1000 {
+		fairnessPick(t, snapshot, r, 11)
+	}
+	ref, _ := r.CredentialRef(11)
+	now := time.Now()
+	if _, changed := r.SetModelCooldown(ref, "gpt-4o", now.Add(time.Hour), now); !changed {
+		t.Fatal("model cooldown not recorded")
+	}
+	if err := r.ApplyCredentialImport(1, []state.CredentialEntry{{ID: 13, GroupID: 1, Version: 1, IdentityGeneration: 1,
+		Status: state.CredentialStatusActive, Fingerprint: "fixture", EncryptedValue: "cipher"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		if got := fairnessPick(t, snapshot, r, 0); got != 12 {
+			t.Fatalf("pick %d selected %d, want lagging member 12", i, got)
+		}
+	}
+}
+
+// 冷却期间其他模型的请求不得提前用掉校准标记；校准只发生一次，且不影响其他模型的排序。
+func TestFairnessModelCooldownRealignsOnlyRecoveredModel(t *testing.T) {
+	snapshot, err := state.Compile(state.CompileInput{ChannelRegistry: channel.NewRegistry(), Groups: []state.GroupConfig{{
+		ConnectionType: "api_key", ID: 1, Name: "one", ChannelID: channel.OpenAI, Params: json.RawMessage(`{}`), Enabled: true,
+		Models: []state.ModelConfig{{ID: "a", Alias: "a"}, {ID: "b", Alias: "b"}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newFairnessRegistry(t)
+	start := time.Now()
+	pick := func(model string, preferred uint, at time.Time) uint {
+		t.Helper()
+		query := fairnessQuery(preferred)
+		query.ExternalModel = modelPointer(model)
+		iterator := New(snapshot, r, query)
+		iterator.now = func() time.Time { return at }
+		selection, err := iterator.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return selection.CredentialID
+	}
+	share := func(model string, n int, at time.Time) int {
+		count := 0
+		for range n {
+			if pick(model, 0, at) == 12 {
+				count++
+			}
+		}
+		return count
+	}
+	ref, _ := r.CredentialRef(12)
+	if _, changed := r.SetModelCooldown(ref, "a", start.Add(time.Hour), start); !changed {
+		t.Fatal("model cooldown not recorded")
+	}
+	for i := range 1000 {
+		if pick("a", 0, start) != 11 {
+			t.Fatal("cooled credential selected")
+		}
+		// 落后凭据连续承接 b；若 b 的请求触发了校准，第二次会选中 11。
+		if i == 500 && (pick("b", 0, start) != 12 || pick("b", 0, start) != 12) {
+			t.Fatal("cooldown of a changed the order for b")
+		}
+	}
+	recovered := start.Add(2 * time.Hour)
+	if got := share("a", 100, recovered); got < 49 || got > 51 {
+		t.Fatalf("recovered credential took %d of 100", got)
+	}
+	// 标记已用掉：之后因亲和产生的正常欠额仍需补回。
+	for range 50 {
+		pick("a", 11, recovered)
+	}
+	if got := share("a", 40, recovered); got != 40 {
+		t.Fatalf("lag after recovery was discarded: %d of 40", got)
+	}
+}
+
+// 计数等请求不受模型级冷却限制，不能在冷却期间用掉该模型的校准标记。
+func TestRecoveredModelKeepsMarkWhileCooling(t *testing.T) {
+	now := time.Now()
+	member := &state.SchedulingMember{Realign: map[string]struct{}{"a": {}}}
+	meta := state.CredentialMeta{ModelCooldowns: map[string]time.Time{"a": now.Add(time.Minute)}}
+	models := func(state.CredentialMeta) []string { return []string{"a"} }
+	if recoveredModel(member, meta, models, now) || len(member.Realign) != 1 {
+		t.Fatal("mark consumed during cooldown")
+	}
+	if !recoveredModel(member, meta, models, now.Add(time.Hour)) || len(member.Realign) != 0 {
+		t.Fatal("mark not consumed after recovery")
+	}
+}
+
+// 持有旧配置的请求可以记账，但不能用掉校准标记。
+func TestFairnessStaleSnapshotKeepsRealignMark(t *testing.T) {
+	r := newFairnessRegistry(t)
+	snapshot := schedulerSnapshot()
+	r.SchedulingState().SyncGroups(snapshot)
+	ref, _ := r.CredentialRef(12)
+	past := time.Now().Add(-time.Hour)
+	if _, changed := r.SetModelCooldown(ref, "gpt-4o", past.Add(time.Minute), past); !changed {
+		t.Fatal("model cooldown not recorded")
+	}
+	marks := func(revision uint64) (count int) {
+		r.SchedulingState().WithLock(func(d *state.SchedulingLedger) { d.GroupRevision = revision })
+		fairnessPick(t, snapshot, r, 0)
+		r.SchedulingState().WithLock(func(d *state.SchedulingLedger) { count = len(d.Members[12].Realign) })
+		return count
+	}
+	if got := marks(snapshot.Revision + 1); got != 1 {
+		t.Fatalf("stale request left %d marks", got)
+	}
+	if got := marks(snapshot.Revision); got != 0 {
+		t.Fatalf("current request left %d marks", got)
+	}
+}
+
+// 重启不能丢失模型级冷却留下的校准标记，否则凭据恢复后仍会追赶旧欠额。
+func TestFairnessModelCooldownRealignSurvivesCheckpoint(t *testing.T) {
+	r := newFairnessRegistry(t)
+	snapshot := schedulerSnapshot()
+	for range 1000 {
+		fairnessPick(t, snapshot, r, 11)
+	}
+	ref, _ := r.CredentialRef(12)
+	past := time.Now().Add(-time.Hour)
+	if _, changed := r.SetModelCooldown(ref, "gpt-4o", past.Add(time.Minute), past); !changed {
+		t.Fatal("model cooldown not recorded")
+	}
+	restarted := newFairnessRegistry(t)
+	if got := restarted.SchedulingState().RestoreCheckpoint(r.SchedulingState().CaptureCheckpoint()); got != 2 {
+		t.Fatalf("restored=%d", got)
+	}
+	for _, want := range []uint{12, 11} {
+		if got := fairnessPick(t, snapshot, restarted, 0); got != want {
+			t.Fatalf("selected %d, want %d", got, want)
+		}
 	}
 }
 

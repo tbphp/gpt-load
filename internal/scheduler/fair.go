@@ -22,7 +22,12 @@ func (iterator *Iterator) ChargeReplay(selection Selection, ref state.Credential
 			}
 			weight := effectiveWeight(selection.Group.WeightManual, meta.WeightManual)
 			if weight > 0 {
-				_, charged = iterator.selectCredential([]weightedCredential{{meta: meta, weight: weight}}, ref.ID)
+				_, charged = iterator.selectCredential([]weightedCredential{{meta: meta, weight: weight}}, ref.ID, func(state.CredentialMeta) []string {
+					if selection.UpstreamModelID == nil {
+						return nil
+					}
+					return []string{*selection.UpstreamModelID}
+				})
 			}
 		}
 	}
@@ -38,7 +43,10 @@ func (iterator *Iterator) ChargeReplay(selection Selection, ref state.Credential
 }
 
 // selectCredential 只操作内存；真实 Registry 调用方同时持有凭据读锁。
-func (iterator *Iterator) selectCredential(candidates []weightedCredential, preferred uint) (state.CredentialMeta, bool) {
+// models 返回候选本次可服务的上游模型，仅对有待校准标记的成员调用。
+func (iterator *Iterator) selectCredential(candidates []weightedCredential, preferred uint,
+	models func(state.CredentialMeta) []string,
+) (state.CredentialMeta, bool) {
 	var selected state.CredentialMeta
 	var found bool
 	iterator.progress.WithLock(func(ledger *state.SchedulingLedger) {
@@ -66,8 +74,9 @@ func (iterator *Iterator) selectCredential(candidates []weightedCredential, pref
 		for _, candidate := range eligible {
 			member := ledger.Members[candidate.meta.ID]
 			// 旧请求可以继续记账，但不能用过期候选池完成新配置的入场校准。
-			if member.Pending && (!ledger.GroupsKnown || ledger.Groups[member.GroupID]) &&
-				iterator.snapshot != nil && iterator.snapshot.Revision >= ledger.GroupRevision {
+			if (!ledger.GroupsKnown || ledger.Groups[member.GroupID]) &&
+				iterator.snapshot != nil && iterator.snapshot.Revision >= ledger.GroupRevision &&
+				(recoveredModel(member, candidate.meta, models, iterator.now()) || member.Pending) {
 				if frontiers == nil {
 					frontiers = groupFrontiers(ledger)
 				}
@@ -134,6 +143,23 @@ func (iterator *Iterator) selectCredential(candidates []weightedCredential, pref
 		selected, found = first.meta, true
 	})
 	return selected, found
+}
+
+// recoveredModel 清除已恢复模型的校准标记；仍在冷却的模型保留标记，等到真正恢复时再校准。
+func recoveredModel(member *state.SchedulingMember, meta state.CredentialMeta,
+	models func(state.CredentialMeta) []string, now time.Time,
+) bool {
+	if len(member.Realign) == 0 {
+		return false
+	}
+	var recovered bool
+	for _, model := range models(meta) {
+		if _, marked := member.Realign[model]; marked && !meta.ModelCooldowns[model].After(now) {
+			delete(member.Realign, model)
+			recovered = true
+		}
+	}
+	return recovered
 }
 
 // groupFrontiers 只在有成员入场时扫描账本，返回各分组在轮转成员的最前进度。

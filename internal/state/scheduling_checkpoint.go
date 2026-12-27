@@ -1,6 +1,7 @@
 package state
 
 import (
+	"maps"
 	"slices"
 	"sort"
 )
@@ -12,6 +13,7 @@ type SchedulingMemberCheckpoint struct {
 	Progress           SchedulingProgress `json:"progress"`
 	LastSelected       uint64             `json:"last_selected"`
 	Pending            bool               `json:"pending,omitempty"`
+	Realign            []string           `json:"realign_models,omitempty"`
 }
 
 type SchedulingCheckpoint struct {
@@ -47,6 +49,7 @@ func (s *SchedulingState) CaptureCheckpoint() SchedulingCheckpoint {
 			checkpoint.Members = append(checkpoint.Members, SchedulingMemberCheckpoint{
 				ID: m.ID, GroupID: m.GroupID, IdentityGeneration: m.IdentityGeneration,
 				Progress: m.Progress, LastSelected: m.LastSelected, Pending: m.Pending,
+				Realign: slices.Sorted(maps.Keys(m.Realign)),
 			})
 		}
 	})
@@ -92,6 +95,10 @@ func (s *SchedulingState) RestoreCheckpoint(checkpoint SchedulingCheckpoint) int
 			}
 			seen[saved.ID] = struct{}{}
 			member.Progress, member.LastSelected = saved.Progress, saved.LastSelected
+			member.Realign = make(map[string]struct{}, len(saved.Realign))
+			for _, model := range saved.Realign {
+				member.Realign[model] = struct{}{}
+			}
 			member.Pending = saved.Pending || member.suspended || d.GroupsKnown && !d.Groups[member.GroupID]
 			if saved.ID == checkpoint.LastMember && checkpoint.Consecutive <= 99+MaxWeight*MaxWeight {
 				d.LastMember, d.Consecutive = saved.ID, checkpoint.Consecutive
