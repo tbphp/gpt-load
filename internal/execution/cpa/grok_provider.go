@@ -257,6 +257,11 @@ func (*grokProviderBridge) ClassifyError(
 		evidence.Summary = safeErrorSummary(ctx, err, status, credential.redactionValues())
 	}
 	annotateProviderErrorEvidence(evidence, err)
+	var pollErr grokPollError
+	if errors.As(err, &pollErr) {
+		evidence.ReplaySafety = execution.ReplaySafetyAccepted
+		evidence.StatusRejection = false
+	}
 	if status == http.StatusTooManyRequests && strings.Contains(strings.ToLower(code), "free-usage-exhausted") {
 		evidence.ScopeHint = execution.ErrorScopeCredential
 	}

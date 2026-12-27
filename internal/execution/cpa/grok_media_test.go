@@ -3,6 +3,7 @@ package cpa
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gpt-load/internal/execution"
 	"gpt-load/internal/subscription/providers/grok"
 	"gpt-load/internal/videojobs"
 )
@@ -156,5 +158,42 @@ func TestGrokMediaModerationError(t *testing.T) {
 	status, e := newGrokProviderBridge().ClassifyError(t.Context(), err, grokProviderCredential{})
 	if status != 400 || e.Code != "imagine:content-moderated" || strings.Contains(e.Summary, "private") {
 		t.Fatalf("unexpected error: %+v", e)
+	}
+}
+
+func TestGrokVideoSubmissionVersusPolling(t *testing.T) {
+	for _, status := range []int{401, 402, 403, 429, 503} {
+		for _, accepted := range []bool{false, true} {
+			var posts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "POST" {
+					posts.Add(1)
+					if accepted {
+						fmt.Fprint(w, `{"request_id":"job"}`)
+						return
+					}
+				}
+				w.WriteHeader(status)
+			}))
+			_, err := runGrokMedia(t.Context(), server.Client(), server.URL, grok.Credential{}, providerRequest{RequestPath: "/v1/videos/generations", Model: "grok-imagine-video", Payload: []byte(`{"prompt":"sunrise"}`)}, 0)
+			server.Close()
+			if err == nil {
+				t.Fatal("expected rejection")
+			}
+			result := unaryExecutionError(t.Context(), newGrokProviderBridge(), err, grokProviderCredential{})
+			if posts.Load() != 1 || result.StatusCode != status || result.DispatchState != execution.DispatchMaybeSent {
+				t.Fatalf("unexpected attempt %+v", result)
+			}
+			if accepted && result.Error.ReplaySafety != execution.ReplaySafetyAccepted {
+				t.Fatalf("poll marked replayable: %+v", result.Error)
+			}
+			if !accepted && status <= 403 && result.Error.ReplaySafety != execution.ReplaySafetyRejectedBeforeProcessing {
+				t.Fatal("lost submission retry")
+			}
+		}
+	}
+	result := unaryExecutionError(t.Context(), newGrokProviderBridge(), grokPollError{&net.OpError{Op: "dial", Err: net.ErrClosed}}, grokProviderCredential{})
+	if result.DispatchState != execution.DispatchMaybeSent || result.Error.ReplaySafety != execution.ReplaySafetyAccepted {
+		t.Fatal("poll dial failure treated as unsent")
 	}
 }

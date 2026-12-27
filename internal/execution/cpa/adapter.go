@@ -781,7 +781,7 @@ func unaryExecutionError(
 ) execution.AttemptResult {
 	status, evidence := provider.ClassifyError(ctx, err, credential)
 	dispatchState := execution.DispatchMaybeSent
-	if status == 0 && (evidence == nil || evidence.StatusCode == 0) &&
+	if status == 0 && (evidence == nil || (evidence.StatusCode == 0 && evidence.ReplaySafety != execution.ReplaySafetyAccepted)) &&
 		definitelyNotSentNetworkError(err) {
 		dispatchState = execution.DispatchNotSent
 	}

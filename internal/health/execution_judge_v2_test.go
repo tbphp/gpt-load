@@ -839,3 +839,20 @@ func TestJudgeExecutionCompatibilityRuleMatrix(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoAcceptedPollNeverReplays(t *testing.T) {
+	for _, status := range []int{401, 402, 403, 429, 503} {
+		e := &execution.ErrorEvidence{Kind: execution.ErrorKindHTTP, StatusCode: status, ReplaySafety: execution.ReplaySafetyAccepted, OriginHint: execution.ErrorOriginUpstream}
+		if status == 401 {
+			e.Hint = execution.FailureHintRefreshRequired
+		}
+		if status == 429 {
+			e.Hint = execution.FailureHintRateLimited
+		}
+		now := time.Now()
+		d := JudgeExecution(ExecutionAttempt{DispatchState: execution.DispatchMaybeSent, StatusCode: status, Evidence: e, Now: now}, DecisionContext{Operation: execution.OperationVideosGenerate, Method: http.MethodPost, CredentialRefreshable: true, DefaultRateLimitCooldown: time.Minute})
+		if d.Retry != RetryNone || status == 429 && (d.Effect != EffectCooldownModel || !d.CooldownUntil.After(now)) {
+			t.Fatalf("poll %d: %+v", status, d)
+		}
+	}
+}

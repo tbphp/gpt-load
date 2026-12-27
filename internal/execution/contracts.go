@@ -447,12 +447,14 @@ func (h FailureHint) Valid() bool {
 type ReplaySafety string
 
 const (
+	// An accepted job must not be submitted again, even if a later poll fails.
+	ReplaySafetyAccepted                 ReplaySafety = "accepted"
 	ReplaySafetyUnknown                  ReplaySafety = "unknown"
 	ReplaySafetyRejectedBeforeProcessing ReplaySafety = "rejected_before_processing"
 )
 
 func (s ReplaySafety) Valid() bool {
-	return s == "" || s == ReplaySafetyUnknown || s == ReplaySafetyRejectedBeforeProcessing
+	return s == "" || s == ReplaySafetyUnknown || s == ReplaySafetyAccepted || s == ReplaySafetyRejectedBeforeProcessing
 }
 
 // ErrorEvidence contains provider-neutral evidence for an unsuccessful attempt.

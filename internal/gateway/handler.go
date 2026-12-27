@@ -1508,7 +1508,11 @@ func (handler *Handler) executeAttempts(
 		if stream {
 			result = handler.forwarder.ForwardStream(ginContext.Request.Context(), input, ginContext.Writer)
 		} else {
-			result = handler.forwarder.Forward(ginContext.Request.Context(), input)
+			ctx := ginContext.Request.Context()
+			if operation == execution.OperationVideosGenerate && videojobs.From(ctx) != nil {
+				ctx = videojobs.WithHooks(ctx, handler.videoHooks(ref, selection.Group, input.UpstreamModelID, decisionContextForSelection(selection)))
+			}
+			result = handler.forwarder.Forward(ctx, input)
 		}
 		releaseGroup()
 		result = normalizeUpstreamResultContract(result)
@@ -1590,7 +1594,7 @@ func (handler *Handler) executeAttempts(
 			}
 			return
 		}
-		if operation != execution.OperationWebSearch && !stream && result.DispatchState != execution.DispatchLocal &&
+		if operation != execution.OperationWebSearch && videojobs.From(ginContext.Request.Context()) == nil && !stream && result.DispatchState != execution.DispatchLocal &&
 			!result.ProviderErrorBeforeCommit && result.HasResponse() &&
 			result.StatusCode >= http.StatusOK &&
 			result.StatusCode < http.StatusMultipleChoices {

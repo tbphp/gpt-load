@@ -403,3 +403,15 @@ func decodeJSONForTest(t *testing.T, body []byte, target any) {
 		t.Fatal(err)
 	}
 }
+
+func TestVideoGenerationOverrides(t *testing.T) {
+	rules := compileRulesForTest(t, []any{map[string]any{"match": map[string]any{"model": "grok-imagine-video*"}, "set": map[string]any{"duration": json.Number("8"), "generate_audio": false}}})
+	raw, applied, err := rules.ApplyWithLimit(protocol.OpenAIImages, execution.OperationVideosGenerate, "grok-imagine-video-1.5", []byte(`{"duration":4,"generate_audio":true}`), 1024)
+	var got struct {
+		Duration int
+		Audio    *bool `json:"generate_audio"`
+	}
+	if err != nil || !applied || json.Unmarshal(raw, &got) != nil || got.Duration != 8 || got.Audio == nil || *got.Audio {
+		t.Fatalf("video overrides: %s %v", raw, err)
+	}
+}

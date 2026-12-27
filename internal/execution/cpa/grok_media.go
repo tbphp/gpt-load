@@ -22,6 +22,10 @@ type moderatedMedia struct{ mediaStatus }
 
 func (moderatedMedia) ErrorCode() string { return "imagine:content-moderated" }
 
+type grokPollError struct{ error }
+
+func (e grokPollError) Unwrap() error { return e.error }
+
 type mediaStatus int
 
 func (s mediaStatus) StatusCode() int { return int(s) }
@@ -179,6 +183,9 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 					return nil, ctx.Err()
 				case <-time.After(interval):
 				}
+				if !videojobs.Active(ctx) {
+					return nil, context.Canceled
+				}
 				data, err := call(ctx, http.MethodGet, "/videos/"+id, nil)
 				if err != nil {
 					return nil, err
@@ -202,11 +209,11 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 			}
 		}
 		if t := videojobs.From(ctx); t != nil {
-			raw, _ = json.Marshal(map[string]string{"request_id": t.Start(poll)})
+			raw, _ = json.Marshal(map[string]string{"request_id": t.Start(ctx, poll)})
 		} else {
 			raw, err = poll(ctx)
 			if err != nil {
-				return providerResponse{}, err
+				return providerResponse{}, grokPollError{err}
 			}
 		}
 	} else {
