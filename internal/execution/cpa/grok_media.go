@@ -67,14 +67,22 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 	if json.Unmarshal(r.Payload, &fields) != nil || fields == nil || r.Model == "" {
 		return providerResponse{}, mediaStatus(400)
 	}
+	for k, v := range fields {
+		if string(v) == "null" {
+			delete(fields, k)
+		}
+	}
+	if audio := fields["generate_audio"]; video && audio != nil && string(audio) != "true" && string(audio) != "false" {
+		return providerResponse{}, mediaStatus(400)
+	}
 	var prompt string
-	if json.Unmarshal(fields["prompt"], &prompt) != nil || strings.TrimSpace(prompt) == "" {
+	if fields["prompt"] != nil && json.Unmarshal(fields["prompt"], &prompt) != nil {
 		return providerResponse{}, mediaStatus(400)
 	}
 	if !video && r.Model == "grok-imagine" {
 		r.Model = "grok-imagine-image-quality"
 	}
-	body := map[string]any{"model": r.Model, "prompt": prompt}
+	body := map[string]any{"model": r.Model}
 	keys := []string{"aspect_ratio", "resolution"}
 	if video {
 		keys = append(keys, "duration", "generate_audio")
@@ -88,6 +96,11 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 	}
 	if err := grokMediaInputs(body, fields, edit, video, cli); err != nil {
 		return providerResponse{}, err
+	}
+	if strings.TrimSpace(prompt) != "" {
+		body["prompt"] = prompt
+	} else if !video || (body["image"] == nil && body["reference_images"] == nil) {
+		return providerResponse{}, mediaStatus(400)
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {

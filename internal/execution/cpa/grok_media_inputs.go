@@ -14,7 +14,7 @@ func grokImageURL(raw json.RawMessage) (string, bool) {
 			return "", false
 		}
 		v := obj["url"]
-		if v == nil {
+		if v == nil || string(v) == "null" {
 			v = obj["image_url"]
 		}
 		if json.Unmarshal(v, &s) != nil {
@@ -36,6 +36,10 @@ func grokImageURL(raw json.RawMessage) (string, bool) {
 
 // Reject unsupported or ambiguous input instead of silently submitting a text-only job.
 func grokMediaInputs(body map[string]any, fields map[string]json.RawMessage, edit, video, cli bool) error {
+	field := "url"
+	if cli {
+		field = "image_url"
+	}
 	var urls []string
 	var key string
 	for _, k := range []string{"image", "image_url", "images", "reference_images"} {
@@ -43,7 +47,10 @@ func grokMediaInputs(body map[string]any, fields map[string]json.RawMessage, edi
 		if !ok {
 			continue
 		}
-		if key != "" || (!edit && !video) || (edit && k == "reference_images") {
+		if video && k == "reference_images" && (key == "image" || key == "image_url") && len(urls) == 1 {
+			body["image"] = map[string]string{field: urls[0]}
+			urls = nil
+		} else if key != "" || (!edit && !video) || (edit && k == "reference_images") {
 			return mediaStatus(400)
 		}
 		key = k
@@ -74,10 +81,6 @@ func grokMediaInputs(body map[string]any, fields map[string]json.RawMessage, edi
 		}
 		body["images"] = refs
 	} else if video && len(urls) > 0 {
-		field := "url"
-		if cli {
-			field = "image_url"
-		}
 		if key == "reference_images" || len(urls) > 1 {
 			var refs []map[string]string
 			for _, s := range urls {

@@ -92,7 +92,7 @@ func TestGrokMediaAsyncVideoWithImage(t *testing.T) {
 		fmt.Fprint(w, `{"status":"done","video":{"url":"https://example.org/clip"}}`)
 	}))
 	defer s.Close()
-	resp, err := runGrokMedia(ctx, s.Client(), s.URL+"/v1", grok.Credential{AccessToken: "synthetic"}, providerRequest{RequestPath: "/v1/videos/generations", Model: "grok-imagine-video-1.5", Payload: []byte(`{"generate_audio":false,"image":{"image_url":{"url":"https://example.org/source"}},"prompt":"pan"}`)}, 0)
+	resp, err := runGrokMedia(ctx, s.Client(), s.URL+"/v1", grok.Credential{AccessToken: "synthetic"}, providerRequest{RequestPath: "/v1/videos/generations", Model: "grok-imagine-video-1.5", Payload: []byte(`{"generate_audio":false,"image":{"image_url":{"url":"https://example.org/source"}},"prompt":null,"images":null}`)}, 0)
 	var id struct {
 		ID string `json:"request_id"`
 	}
@@ -123,6 +123,7 @@ func TestGrokImageRefs(t *testing.T) {
 		{`{"image":"https://example.org/a"}`, false, true, `{"image":{"image_url":"https://example.org/a"}}`},
 		{`{"reference_images":["https://example.org/a"]}`, false, false, `{"reference_images":[{"url":"https://example.org/a"}]}`},
 		{`{"images":[{"url":"https://example.org/a"}]}`, false, false, `{"image":{"url":"https://example.org/a"}}`},
+		{`{"image":"https://example.org/a","reference_images":["https://example.org/b"]}`, false, false, `{"image":{"url":"https://example.org/a"},"reference_images":[{"url":"https://example.org/b"}]}`},
 		{`{"image":{}}`, false, false, ""},
 		{`{"images":[]}`, true, false, ""},
 		{`{"image":"https://example.org/a","reference_images":[]}`, false, false, ""},
