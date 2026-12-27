@@ -356,3 +356,35 @@ func TestRequestRedactionRestoresOnlyWhenCiphertextMayReturn(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestRedactionKeepsNestedMalformedTokenCandidatesAsPlainText(t *testing.T) {
+	f := &scriptedForwarder{results: []UpstreamResult{auditReply(`{"choices":[]}`), auditReply(`{"choices":[]}`)}}
+	h, manager, _ := newHandlerForTest(t, f, "answer-key")
+	compiled, err := requestredact.Compile([]requestredact.Rule{{
+		Pattern: `\b(?:\d{1,3}\.){3}\d{1,3}\b`, Replacement: "[IP]", Mode: requestredact.ModeEncrypt,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.Current().RequestRedaction = compiled
+	engine := gin.New()
+	bindGatewayRoutesForTest(t, engine, h)
+	for _, arguments := range []string{
+		"gld1_36_gld1_30_" + strings.Repeat("B", 30),
+		"gld1_36_xgld1_30_" + strings.Repeat("B", 30),
+	} {
+		body := `{"model":"gpt-4o","messages":[{"role":"user","content":"probe"},` +
+			`{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"t","arguments":"` + arguments + `"}}]},` +
+			`{"role":"tool","tool_call_id":"call_1","content":"ok"}]}`
+		if response := sendAuditRequest(engine, body); response.Code != http.StatusOK {
+			t.Fatalf("arguments %q rejected: status=%d body=%s", arguments, response.Code, response.Body)
+		}
+		forwarded := f.inputs[len(f.inputs)-1].Request.Body
+		if !bytes.Contains(forwarded, []byte(arguments)) {
+			t.Fatalf("arguments %q were changed or dropped: %s", arguments, forwarded)
+		}
+	}
+	if len(f.inputs) != 2 {
+		t.Fatalf("forwarded attempts = %d, want 2", len(f.inputs))
+	}
+}

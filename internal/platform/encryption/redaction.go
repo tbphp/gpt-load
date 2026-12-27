@@ -31,6 +31,7 @@ var errInvalidRedactionToken = errors.New("invalid redaction token")
 type RedactionCipher interface {
 	EncryptToken(plaintext string) (string, error)
 	TokenCandidateEnd(text string, start int) (end int, complete bool)
+	TokenCandidateAuthEnd(text string, start int) int
 	ValidTokenAt(text string, start int) (end int, valid bool)
 	// RestoreText 只还原通过认证的密文；无法认证的候选按原文保留。
 	RestoreText(text string) (string, error)
@@ -163,6 +164,17 @@ func (c *redactionCipher) decryptCandidate(text string, start int, candidate tok
 func (c *redactionCipher) TokenCandidateEnd(text string, start int) (int, bool) {
 	candidate := parseRedactionCandidate(text, start)
 	return candidate.end, candidate.found && !candidate.malformed
+}
+
+// TokenCandidateAuthEnd 返回认证步骤实际检查到的有界终点，也是未通过认证的候选按原文保留时
+// 应继续扫描的位置，与 RestoreText 的 unrestoredCandidateEnd 一致：头部非法时止于下划线，
+// 否则止于声明长度、文本结尾或首个非 Base64url 字符；不是候选时跳过前缀本身。
+func (c *redactionCipher) TokenCandidateAuthEnd(text string, start int) int {
+	candidate := parseRedactionCandidate(text, start)
+	if !candidate.found {
+		return start + len(redactionTokenPrefix)
+	}
+	return unrestoredCandidateEnd(text, candidate)
 }
 
 func (c *redactionCipher) ValidTokenAt(text string, start int) (end int, valid bool) {

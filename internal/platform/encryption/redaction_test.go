@@ -167,3 +167,30 @@ func TestRedactionCipherV1WireVector(t *testing.T) {
 		t.Fatalf("v1 wire token = %q, want %q", got, want)
 	}
 }
+
+func TestRedactionCipherTokenCandidateAuthEnd(t *testing.T) {
+	cipher := newTestRedactionCipher(t, "candidate-auth-end-master-key", 21)
+	token, err := cipher.EncryptToken("alice@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.SplitN(strings.TrimPrefix(token, "gld1_"), "_", 2)
+	if len(parts) != 2 {
+		t.Fatalf("invalid token format: %q", token)
+	}
+	for _, tc := range []struct {
+		name string
+		text string
+		want int
+	}{
+		{"valid token", token + " tail", len(token)},
+		{"noncanonical length header", "gld1_0" + parts[0] + "_" + parts[1] + " tail", len("gld1_0" + parts[0] + "_")},
+		{"truncated body reaches text end", "gld1_" + parts[0] + "_" + parts[1][:len(parts[1])-1], len("gld1_"+parts[0]+"_"+parts[1]) - 1},
+		{"invalid alphabet stops at byte", "gld1_" + parts[0] + "_" + "!" + parts[1][1:], len("gld1_" + parts[0] + "_")},
+		{"missing prefix skips prefix length", "not-a-token", len("gld1_")},
+	} {
+		if got := cipher.TokenCandidateAuthEnd(tc.text, 0); got != tc.want {
+			t.Errorf("%s: TokenCandidateAuthEnd() = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}

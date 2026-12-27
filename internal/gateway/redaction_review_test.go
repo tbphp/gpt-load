@@ -159,10 +159,13 @@ func TestRedactionReviewAuthenticationBudget(t *testing.T) {
 		input := strings.Repeat(fmt.Sprintf("gld1_%d_", declared), count) + strings.Repeat("A", declared)
 		c := &redactionReviewCountingCipher{RedactionCipher: inner}
 		start := time.Now()
-		_, err := rules.TextWithCipher(input, c)
+		got, err := rules.TextWithCipher(input, c)
 		processed := c.calls * declared
 		t.Logf("input=%d bytes candidates=%d valid=%d candidate_bytes=%d amplification=%.1fx duration=%s rejected=%v", len(input), c.calls, c.valid, processed, float64(processed)/float64(len(input)), time.Since(start), err != nil)
-		if err == nil || processed > len(input) {
+		if err != nil || got != input {
+			t.Fatalf("nested malformed candidates should stay plain text: err=%v", err)
+		}
+		if processed > len(input) {
 			t.Error("no work budget stopped repeated authentication over overlapping invalid candidates")
 		}
 	}

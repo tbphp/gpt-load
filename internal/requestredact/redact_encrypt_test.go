@@ -396,3 +396,61 @@ func TestApplyReplacesModelAuthoredHistory(t *testing.T) {
 		t.Errorf("function arguments were not replaced: %s", got)
 	}
 }
+
+func TestEncryptTextKeepsOverlappingMalformedTokenCandidatesAsPlainText(t *testing.T) {
+	cipher := syntheticRedactionCipher(t)
+	compiled, err := Compile([]Rule{{Pattern: `\b(?:\d{1,3}\.){3}\d{1,3}\b`, Replacement: "[IP]", Mode: ModeEncrypt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := cipher.EncryptToken("alice@example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 与 issue #1078 一致：两个嵌套的畸形候选应按原文保留，不因预算记账失败而拒绝整个请求。
+	kept := []string{
+		"gld1_36_gld1_30_" + strings.Repeat("B", 30),
+		"gld1_36_xgld1_30_" + strings.Repeat("B", 30),
+		"gld1_36_gld1_30_" + strings.Repeat("B", 29),
+		"gld1_30_" + strings.Repeat("B", 30),
+		"gld1_36_" + strings.Repeat("B", 36),
+		`gld1_36_gld1_38_)|Use" ~/.ssh/con120'", "timeout": 30}`,
+	}
+	for _, input := range kept {
+		got, err := compiled.TextWithCipher(input, cipher)
+		if err != nil || got != input {
+			t.Errorf("malformed candidates %q = %q, error = %v; want kept unchanged", input, got, err)
+		}
+	}
+	// 畸形候选之后的合法密文仍受保护，且可按原文还原。
+	withToken := kept[0] + " " + token
+	got, err := compiled.TextWithCipher(withToken, cipher)
+	if err != nil || !strings.HasSuffix(got, " "+token) || strings.Contains(got, "alice@example.invalid") {
+		t.Fatalf("valid token after malformed candidates = %q, error = %v", got, err)
+	}
+	if restored, err := cipher.RestoreText(got); err != nil || restored != kept[0]+" alice@example.invalid" {
+		t.Fatalf("restored text = %q, error = %v", restored, err)
+	}
+}
+
+func TestAuthenticatedTokenInsideMalformedOuterCandidateIsStillProtected(t *testing.T) {
+	cipher := syntheticRedactionCipher(t)
+	token, err := cipher.EncryptToken("alice@example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 外层候选声明 40 字节，但载荷在首个非 Base64url 字符处认证即失败；
+	// 其声明范围内、非 Base64url 字符之后的合法密文仍须识别并保护。
+	outer := "gld1_40_!" + token
+	compiled, err := Compile([]Rule{{Pattern: token[len(token)-16:], Replacement: "[MASK]", Mode: ModeReplace}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := compiled.TextWithCipher(outer, cipher)
+	if err != nil || got != outer {
+		t.Fatalf("authenticated token inside malformed outer candidate was rewritten: got=%q err=%v want=%q", got, err, outer)
+	}
+	if restored, err := cipher.RestoreText(got); err != nil || restored != "gld1_40_!alice@example.invalid" {
+		t.Fatalf("restored = %q, error = %v", restored, err)
+	}
+}
