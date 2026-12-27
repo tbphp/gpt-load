@@ -543,7 +543,7 @@ func classifyGrokObservationFailure(results []grokBillingResult) error {
 }
 
 func grokCredentialTier(credential GrokCredential) *int {
-	for _, token := range []string{credential.IDToken, credential.AccessToken} {
+	for _, token := range []string{credential.AccessToken, credential.IDToken} {
 		parts := strings.Split(strings.TrimSpace(token), ".")
 		if len(parts) < 2 {
 			continue
