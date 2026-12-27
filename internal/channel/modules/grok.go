@@ -41,6 +41,7 @@ func Grok() spec.Module {
 		},
 		Routes: []spec.Route{
 			spec.NewRoute(protocol.OpenAIImages, execution.OperationImagesGenerate, execution.RouteNative),
+			spec.NewRoute(protocol.OpenAIImages, execution.OperationImagesEdit, execution.RouteNative),
 			spec.NewRoute(protocol.OpenAIImages, execution.OperationVideosGenerate, execution.RouteNative),
 			spec.NewResponsesCreateRoute(execution.RouteNative, spec.ResponsesStoreHandlingStateless),
 			spec.NewRoute(protocol.OpenAIResponses, execution.OperationResponsesInputTokens, execution.RouteNative),

@@ -70,6 +70,11 @@ func TestDataPlaneEndpointCatalogDeclaresCompleteHTTPRoutes(t *testing.T) {
 			path:    "/v1/responses/*resource_path",
 		},
 		{
+			name:    "data.openai.videos.status",
+			methods: []string{http.MethodGet},
+			path:    "/v1/videos/:request_id",
+		},
+		{
 			name:    "data.openai.videos.generations",
 			methods: []string{http.MethodPost},
 			path:    "/v1/videos/generations",

@@ -22,10 +22,9 @@ func grokAPIOptions(ctx context.Context, apiRoot string) (cpaembedded.GrokOption
 	return options, nil
 }
 
-// MediaBase resolves the same trusted API root as chat, including the v1 prefix.
+// MediaBase keeps custom roots intact. OAuth media uses xAI's media API by default.
 func MediaBase(root string) (string, error) {
-	endpoints, err := cpaembedded.ResolveGrokAPIEndpoints(root)
-	return endpoints.ExecutionBase, err
+	return cpaembedded.ResolveAPIEndpoint(root, "https://api.x.ai/v1")
 }
 
 const MediaClientVersion = cpaembedded.GrokClientVersion

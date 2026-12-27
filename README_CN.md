@@ -138,7 +138,7 @@ Codex、Claude、Antigravity 的 OAuth 客户端使用固定回调端口。Compo
 | OpenAI Chat Completions | `POST /v1/chat/completions`                                        |
 | OpenAI Responses        | `/v1/responses` 及其资源路径                                       |
 | OpenAI Images           | `POST /v1/images/...`                                              |
-| Grok Imagine Video      | `POST /v1/videos/generations`                                      |
+| Grok Imagine Video      | `POST /v1/videos/generations`, `GET /v1/videos/{request_id}`        |
 | OpenAI Embeddings       | `POST /v1/embeddings`                                              |
 | OpenAI Decisions        | `POST /v1/decisions`                                               |
 | Rerank                  | `POST /v1/rerank`                                                  |

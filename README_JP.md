@@ -138,7 +138,7 @@ SSH やリモートブラウザ経由で操作する場合、ブラウザの `lo
 | OpenAI Chat Completions | `POST /v1/chat/completions`                                        |
 | OpenAI Responses        | `/v1/responses` およびそのリソースパス                             |
 | OpenAI Images           | `POST /v1/images/...`                                              |
-| Grok Imagine Video      | `POST /v1/videos/generations`                                      |
+| Grok Imagine Video      | `POST /v1/videos/generations`, `GET /v1/videos/{request_id}`        |
 | OpenAI Embeddings       | `POST /v1/embeddings`                                              |
 | OpenAI Decisions        | `POST /v1/decisions`                                               |
 | Rerank                  | `POST /v1/rerank`                                                  |

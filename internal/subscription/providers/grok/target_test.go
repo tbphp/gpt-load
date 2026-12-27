@@ -93,3 +93,12 @@ func TestBusinessTargetPreservesNativeEndpoints(t *testing.T) {
 		})
 	}
 }
+
+func TestMediaBase(t *testing.T) {
+	for root, want := range map[string]string{"": "https://api.x.ai/v1", "https://example.org": "https://example.org/v1", "https://cli-chat-proxy.grok.com": "https://cli-chat-proxy.grok.com/v1"} {
+		got, err := MediaBase(root)
+		if err != nil || got != want {
+			t.Fatalf("target %q: %q %v", root, got, err)
+		}
+	}
+}

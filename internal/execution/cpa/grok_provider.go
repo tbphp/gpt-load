@@ -37,7 +37,7 @@ func (*grokProviderBridge) ValidateRouteCapability(route channel.RouteDescriptor
 			route.Operation == execution.OperationResponsesInputTokens) &&
 		route.RouteMode == execution.RouteNative
 	if route.ClientProtocol == protocol.OpenAIImages {
-		valid = route.RouteMode == execution.RouteNative && (route.Operation == execution.OperationImagesGenerate || route.Operation == execution.OperationVideosGenerate)
+		valid = route.RouteMode == execution.RouteNative && (route.Operation == execution.OperationImagesGenerate || route.Operation == execution.OperationImagesEdit || route.Operation == execution.OperationVideosGenerate)
 	}
 	if route.ClientProtocol == protocol.OpenAICompletions {
 		valid = route.Operation == execution.OperationChatCompletion && route.RouteMode == execution.RouteConverted
@@ -265,6 +265,8 @@ func (*grokProviderBridge) ClassifyError(
 
 func grokProviderErrorSummary(status int, code string) string {
 	switch {
+	case code == "imagine:content-moderated":
+		return "Grok rejected generated media during content moderation"
 	case status == http.StatusUnauthorized:
 		return "Grok authorization was rejected"
 	case status == http.StatusForbidden:

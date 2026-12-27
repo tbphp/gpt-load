@@ -41,6 +41,7 @@ import (
 	subscriptionproviders "gpt-load/internal/subscription/providers"
 	subscriptionruntime "gpt-load/internal/subscription/runtime"
 	"gpt-load/internal/telemetry"
+	"gpt-load/internal/videojobs"
 )
 
 const (
@@ -94,6 +95,7 @@ type runtimeCredentialRegistry interface {
 }
 
 type Handler struct {
+	videoJobs           videojobs.Store
 	guardrails          requestaudit.Cache
 	autoTasks           autoTaskCache
 	decisionClient      autoDecisionRunner
@@ -560,6 +562,25 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 		)
 		handler.completeReason(ginContext, recorder, reasonAccessKeyRateLimited)
 		return
+	}
+	if selectedRoute.Kind == endpointVideoStatus {
+		ginContext.Header("Cache-Control", "no-store")
+		raw, ok := handler.videoJobs.Lookup(accessKey.ID, strings.TrimPrefix(ginContext.Request.URL.Path, "/v1/videos/"))
+		if !ok {
+			ginContext.JSON(http.StatusNotFound, gin.H{"error": "video request not found"})
+			return
+		}
+		ginContext.Data(http.StatusOK, "application/json", raw)
+		return
+	}
+	if ginContext.Request.URL.Path == "/v1/videos/generations" && strings.EqualFold(strings.TrimSpace(ginContext.GetHeader("Prefer")), "respond-async") {
+		ctx, ticket := handler.videoJobs.Reserve(ginContext.Request.Context(), accessKey.ID)
+		if ticket == nil {
+			ginContext.JSON(http.StatusTooManyRequests, gin.H{"error": "video queue full"})
+			return
+		}
+		defer ticket.Release()
+		ginContext.Request = ginContext.Request.WithContext(ctx)
 	}
 	if selectedRoute.Kind == endpointModels {
 		if !contentcoding.IdentityAcceptable(

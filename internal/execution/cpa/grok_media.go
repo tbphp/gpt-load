@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -14,7 +15,12 @@ import (
 	"gpt-load/internal/protocol"
 	"gpt-load/internal/subscription/providers/grok"
 	runtime "gpt-load/internal/subscription/runtime"
+	"gpt-load/internal/videojobs"
 )
+
+type moderatedMedia struct{ mediaStatus }
+
+func (moderatedMedia) ErrorCode() string { return "imagine:content-moderated" }
 
 type mediaStatus int
 
@@ -48,7 +54,13 @@ func executeGrokMedia(ctx context.Context, c grok.Credential, r providerRequest)
 // Keep submission and polling on one credential and one target. Never replay a POST here.
 func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.Credential, r providerRequest, interval time.Duration) (providerResponse, error) {
 	video := r.RequestPath == "/v1/videos/generations"
-	if !video && r.RequestPath != "/v1/images/generations" {
+	edit := r.RequestPath == "/v1/images/edits"
+	target, err := url.Parse(base)
+	if err != nil {
+		return providerResponse{}, err
+	}
+	cli := strings.EqualFold(target.Hostname(), "cli-chat-proxy.grok.com")
+	if !video && !edit && r.RequestPath != "/v1/images/generations" {
 		return providerResponse{}, mediaStatus(400)
 	}
 	var fields map[string]json.RawMessage
@@ -62,13 +74,10 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 	if !video && r.Model == "grok-imagine" {
 		r.Model = "grok-imagine-image-quality"
 	}
-	if video && r.Model == "grok-imagine-video-1.5-preview" {
-		r.Model = "grok-imagine-video-1.5"
-	}
 	body := map[string]any{"model": r.Model, "prompt": prompt}
 	keys := []string{"aspect_ratio", "resolution"}
 	if video {
-		keys = append(keys, "duration")
+		keys = append(keys, "duration", "generate_audio")
 	} else {
 		keys = append(keys, "n", "response_format", "quality")
 	}
@@ -77,30 +86,39 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 			body[key] = v
 		}
 	}
-	if fields["image"] != nil || fields["images"] != nil {
-		return providerResponse{}, mediaStatus(400)
+	if err := grokMediaInputs(body, fields, edit, video, cli); err != nil {
+		return providerResponse{}, err
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return providerResponse{}, err
 	}
-	call := func(method, path string, data []byte) ([]byte, error) {
+	call := func(ctx context.Context, method, path string, data []byte) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(base, "/")+path, bytes.NewReader(data))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+c.AccessToken)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
-		req.Header.Set("x-userid", c.AccountID)
-		req.Header.Set("x-grok-client-version", grok.MediaClientVersion)
-		req.Header.Set("x-grok-client-identifier", "grok-shell")
+		req.Header.Set("Accept", "application/json")
+		if cli {
+			req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
+			req.Header.Set("x-userid", c.AccountID)
+			req.Header.Set("x-grok-client-version", grok.MediaClientVersion)
+			req.Header.Set("x-grok-client-identifier", "grok-shell")
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if resp.StatusCode == http.StatusBadRequest {
+				raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
+				if bytes.Contains(raw, []byte("imagine:content-moderated")) {
+					return nil, moderatedMedia{mediaStatus(resp.StatusCode)}
+				}
+			}
 			return nil, mediaStatus(resp.StatusCode)
 		}
 		const limit = 32 << 20
@@ -113,41 +131,70 @@ func runGrokMedia(ctx context.Context, client *http.Client, base string, c grok.
 		}
 		return raw, nil
 	}
-	raw, err := call(http.MethodPost, strings.TrimPrefix(r.RequestPath, "/v1"), payload)
+	raw, err := call(ctx, http.MethodPost, strings.TrimPrefix(r.RequestPath, "/v1"), payload)
 	if err != nil {
 		return providerResponse{}, err
 	}
 	if video {
 		var job struct {
-			ID string `json:"request_id"`
+			RequestID string `json:"request_id"`
+			ID        string
+			TaskID    string `json:"task_id"`
+			Data      struct {
+				RequestID string `json:"request_id"`
+				ID        string
+			}
 		}
-		if json.Unmarshal(raw, &job) != nil || !videoID.MatchString(job.ID) {
+		if json.Unmarshal(raw, &job) != nil {
 			return providerResponse{}, mediaStatus(502)
 		}
-		for {
-			select {
-			case <-ctx.Done():
-				return providerResponse{}, ctx.Err()
-			case <-time.After(interval):
+		id := ""
+		for _, v := range []string{job.RequestID, job.ID, job.TaskID, job.Data.RequestID, job.Data.ID} {
+			if v != "" {
+				id = v
+				break
 			}
-			raw, err = call(http.MethodGet, "/videos/"+job.ID, nil)
+		}
+		if !videoID.MatchString(id) {
+			return providerResponse{}, mediaStatus(502)
+		}
+		poll := func(ctx context.Context) ([]byte, error) {
+			defer client.CloseIdleConnections()
+			for {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(interval):
+				}
+				data, err := call(ctx, http.MethodGet, "/videos/"+id, nil)
+				if err != nil {
+					return nil, err
+				}
+				var result struct {
+					Status string
+					Video  struct{ URL string }
+				}
+				if json.Unmarshal(data, &result) != nil {
+					return nil, mediaStatus(502)
+				}
+				switch result.Status {
+				case "pending", "processing", "queued":
+					continue
+				case "done":
+					if strings.HasPrefix(result.Video.URL, "https://") {
+						return data, nil
+					}
+				}
+				return nil, mediaStatus(502)
+			}
+		}
+		if t := videojobs.From(ctx); t != nil {
+			raw, _ = json.Marshal(map[string]string{"request_id": t.Start(poll)})
+		} else {
+			raw, err = poll(ctx)
 			if err != nil {
 				return providerResponse{}, err
 			}
-			var result struct {
-				Status string
-				Video  struct{ URL string }
-			}
-			if json.Unmarshal(raw, &result) != nil {
-				return providerResponse{}, mediaStatus(502)
-			}
-			if result.Status == "pending" || result.Status == "processing" || result.Status == "queued" {
-				continue
-			}
-			if result.Status != "done" || !strings.HasPrefix(result.Video.URL, "https://") {
-				return providerResponse{}, mediaStatus(502)
-			}
-			break
 		}
 	} else {
 		var result struct{ Data []json.RawMessage }

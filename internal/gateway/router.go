@@ -28,6 +28,7 @@ type endpointKind uint8
 const (
 	endpointForward endpointKind = iota + 1
 	endpointModels
+	endpointVideoStatus
 	endpointUsage
 	endpointLiveCreate
 	endpointLiveSideband
@@ -104,6 +105,12 @@ func dataPlaneEndpointCatalog() []dataPlaneEndpoint {
 			path:            responsesResourcePattern,
 			rejectAfterAuth: rejectResponsesAfterAuthentication,
 			resolve:         staticRoute(protocol.OpenAIResponses, endpointForward),
+		},
+		{
+			name:    "data.openai.videos.status",
+			methods: []string{http.MethodGet},
+			path:    "/v1/videos/:request_id",
+			resolve: staticRoute(protocol.OpenAIImages, endpointVideoStatus),
 		},
 		{
 			name:    "data.openai.videos.generations",
