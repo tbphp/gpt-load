@@ -43,6 +43,8 @@ func (d *OpenAIImages) InspectRequest(request *ParsedRequest) (RequestMetadata, 
 	}
 	operation := execution.Operation("")
 	switch request.Path {
+	case "/v1/videos/generations":
+		operation = execution.OperationVideosGenerate
 	case openAIImagesGenerationsPath:
 		operation = execution.OperationImagesGenerate
 	case openAIImagesEditsPath:
@@ -77,6 +79,9 @@ func (d *OpenAIImages) InspectRequest(request *ParsedRequest) (RequestMetadata, 
 	metadata, err := inspectJSONRequestFields(request.Body, true, false)
 	if err != nil {
 		return RequestMetadata{}, fmt.Errorf("decode %s request: %w", d.Protocol(), err)
+	}
+	if operation == execution.OperationVideosGenerate && metadata.Stream {
+		return RequestMetadata{}, fmt.Errorf("video generation does not support streaming")
 	}
 	metadata.Operation = operation
 	metadata.RouteRequirement = execution.RouteRequirementNative

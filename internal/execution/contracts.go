@@ -42,6 +42,7 @@ const (
 	OperationResponsesPassthrough         Operation = "responses_passthrough"
 	OperationWebSearch                    Operation = "web_search"
 	OperationImagesGenerate               Operation = "images_generate"
+	OperationVideosGenerate               Operation = "videos_generate"
 	OperationImagesEdit                   Operation = "images_edit"
 	OperationEmbeddingsCreate             Operation = "embeddings_create"
 	OperationLiveCall                     Operation = "live_call"
@@ -74,7 +75,7 @@ func (o Operation) Valid() bool {
 		OperationCountTokens,
 		OperationResponsesPassthrough,
 		OperationWebSearch,
-		OperationImagesGenerate,
+		OperationImagesGenerate, OperationVideosGenerate,
 		OperationImagesEdit,
 		OperationEmbeddingsCreate,
 		OperationLiveCall,
@@ -114,7 +115,7 @@ const (
 // ReplayPolicy returns the operation-level replay contract.
 func (o Operation) ReplayPolicy() ReplayPolicy {
 	switch o {
-	case OperationImagesGenerate, OperationImagesEdit, OperationEmbeddingsCreate, OperationRerank, OperationDecisionsCreate, OperationLiveCall,
+	case OperationImagesGenerate, OperationVideosGenerate, OperationImagesEdit, OperationEmbeddingsCreate, OperationRerank, OperationDecisionsCreate, OperationLiveCall,
 		OperationAudioSpeech, OperationMistralOCR, OperationMistralFIM, OperationMistralAudioTranscription,
 		OperationMistralModeration, OperationMistralChatModeration, OperationMistralClassification,
 		OperationMistralRealtimeTranscription:

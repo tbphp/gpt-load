@@ -50,6 +50,8 @@ func TestGrokModuleDeclaresCompleteSubscriptionContract(t *testing.T) {
 		operation      execution.Operation
 		mode           RouteMode
 	}{
+		{protocol.OpenAIImages, execution.OperationImagesGenerate, RouteNative},
+		{protocol.OpenAIImages, execution.OperationVideosGenerate, RouteNative},
 		{protocol.OpenAIResponses, execution.OperationResponsesCreate, RouteNative},
 		{protocol.OpenAIResponses, execution.OperationResponsesInputTokens, RouteNative},
 		{protocol.OpenAICompletions, execution.OperationChatCompletion, RouteConverted},

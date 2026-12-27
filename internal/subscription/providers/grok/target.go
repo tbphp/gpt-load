@@ -21,3 +21,11 @@ func grokAPIOptions(ctx context.Context, apiRoot string) (cpaembedded.GrokOption
 	options.BillingMonthlyURL = endpoints.BillingMonthlyURL
 	return options, nil
 }
+
+// MediaBase resolves the same trusted API root as chat, including the v1 prefix.
+func MediaBase(root string) (string, error) {
+	endpoints, err := cpaembedded.ResolveGrokAPIEndpoints(root)
+	return endpoints.ExecutionBase, err
+}
+
+const MediaClientVersion = cpaembedded.GrokClientVersion

@@ -40,6 +40,8 @@ func Grok() spec.Module {
 			DefaultBaseURLs: []string{"https://cli-chat-proxy.grok.com"},
 		},
 		Routes: []spec.Route{
+			spec.NewRoute(protocol.OpenAIImages, execution.OperationImagesGenerate, execution.RouteNative),
+			spec.NewRoute(protocol.OpenAIImages, execution.OperationVideosGenerate, execution.RouteNative),
 			spec.NewResponsesCreateRoute(execution.RouteNative, spec.ResponsesStoreHandlingStateless),
 			spec.NewRoute(protocol.OpenAIResponses, execution.OperationResponsesInputTokens, execution.RouteNative),
 			spec.NewRoute(protocol.OpenAICompletions, execution.OperationChatCompletion, execution.RouteConverted),

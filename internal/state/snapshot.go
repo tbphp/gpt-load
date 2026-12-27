@@ -517,7 +517,7 @@ func appendExecutionTargets(
 				execution.OperationResponsesInputTokens,
 				execution.OperationWebSearch,
 				execution.OperationCountTokens,
-				execution.OperationImagesGenerate,
+				execution.OperationImagesGenerate, execution.OperationVideosGenerate,
 				execution.OperationImagesEdit,
 				execution.OperationEmbeddingsCreate, execution.OperationRerank,
 				execution.OperationDecisionsCreate,

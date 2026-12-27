@@ -66,6 +66,7 @@ export type ChannelOperation =
   | 'count_tokens'
   | 'responses_passthrough'
   | 'images_generate'
+  | 'videos_generate'
   | 'images_edit'
   | 'embeddings_create'
   | 'rerank'
@@ -187,6 +188,7 @@ const operations = [
   'count_tokens',
   'responses_passthrough',
   'images_generate',
+  'videos_generate',
   'images_edit',
   'embeddings_create',
   'rerank',

@@ -703,6 +703,8 @@ func canonicalCPAImagesRequestPath(spec execution.AttemptSpec) (string, error) {
 	}
 	expected := ""
 	switch spec.Operation {
+	case execution.OperationVideosGenerate:
+		expected = "/v1/videos/generations"
 	case execution.OperationImagesGenerate:
 		expected = "/v1/images/generations"
 	case execution.OperationImagesEdit:

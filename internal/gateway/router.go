@@ -106,6 +106,12 @@ func dataPlaneEndpointCatalog() []dataPlaneEndpoint {
 			resolve:         staticRoute(protocol.OpenAIResponses, endpointForward),
 		},
 		{
+			name:    "data.openai.videos.generations",
+			methods: []string{http.MethodPost},
+			path:    "/v1/videos/generations",
+			resolve: staticRoute(protocol.OpenAIImages, endpointForward),
+		},
+		{
 			name:    "data.openai.images.generations",
 			methods: []string{http.MethodPost},
 			path:    openAIImagesGenerationsPath,
