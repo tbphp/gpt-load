@@ -39,21 +39,22 @@ type grokUserInfo struct {
 }
 
 type grokImportFile struct {
-	Type          string `json:"type"`
-	AccessToken   string `json:"access_token"`
-	RefreshToken  string `json:"refresh_token"`
-	IDToken       string `json:"id_token"`
-	TokenType     string `json:"token_type"`
-	ExpiresIn     int    `json:"expires_in"`
-	Expire        string `json:"expired"`
-	LastRefresh   string `json:"last_refresh"`
-	AccountID     string `json:"account_id"`
-	Subject       string `json:"sub"`
-	Email         string `json:"email"`
-	TokenEndpoint string `json:"token_endpoint"`
-	BaseURL       string `json:"base_url"`
-	RedirectURI   string `json:"redirect_uri"`
-	AuthKind      string `json:"auth_kind"`
+	IDTokenRetained bool   `json:"id_token_retained,omitempty"`
+	Type            string `json:"type"`
+	AccessToken     string `json:"access_token"`
+	RefreshToken    string `json:"refresh_token"`
+	IDToken         string `json:"id_token"`
+	TokenType       string `json:"token_type"`
+	ExpiresIn       int    `json:"expires_in"`
+	Expire          string `json:"expired"`
+	LastRefresh     string `json:"last_refresh"`
+	AccountID       string `json:"account_id"`
+	Subject         string `json:"sub"`
+	Email           string `json:"email"`
+	TokenEndpoint   string `json:"token_endpoint"`
+	BaseURL         string `json:"base_url"`
+	RedirectURI     string `json:"redirect_uri"`
+	AuthKind        string `json:"auth_kind"`
 }
 
 func beginGrokDeviceAuthorization(ctx context.Context, options GrokOptions) (GrokDeviceAuthorization, error) {
@@ -222,7 +223,7 @@ func importGrokCredential(ctx context.Context, raw []byte, options GrokOptions) 
 	}
 	candidate := GrokCredential{
 		Type: ProviderGrok, AccessToken: imported.AccessToken, RefreshToken: imported.RefreshToken,
-		IDToken: imported.IDToken, TokenType: imported.TokenType, ExpiresIn: imported.ExpiresIn,
+		IDToken: imported.IDToken, IDTokenRetained: imported.IDTokenRetained, TokenType: imported.TokenType, ExpiresIn: imported.ExpiresIn,
 		Expire: imported.Expire, LastRefresh: imported.LastRefresh,
 		AccountID: firstNonEmptyString(imported.AccountID, imported.Subject), Email: imported.Email,
 		TokenEndpoint: discovery.TokenEndpoint,
@@ -330,6 +331,7 @@ func refreshGrokTokensOnly(ctx context.Context, current GrokCredential, options 
 	refreshed := current
 	refreshed.Type = ProviderGrok
 	refreshed.AccessToken = strings.TrimSpace(token.AccessToken)
+	refreshed.IDTokenRetained = strings.TrimSpace(token.IDToken) == "" && current.IDToken != ""
 	if strings.TrimSpace(token.RefreshToken) != "" {
 		refreshed.RefreshToken = strings.TrimSpace(token.RefreshToken)
 	}

@@ -26,17 +26,18 @@ var (
 )
 
 type Credential struct {
-	Type          string `json:"type"`
-	AccessToken   string `json:"access_token"`
-	RefreshToken  string `json:"refresh_token"`
-	IDToken       string `json:"id_token,omitempty"`
-	TokenType     string `json:"token_type,omitempty"`
-	ExpiresIn     int    `json:"expires_in,omitempty"`
-	Expire        string `json:"expired"`
-	LastRefresh   string `json:"last_refresh,omitempty"`
-	AccountID     string `json:"account_id"`
-	Email         string `json:"email"`
-	TokenEndpoint string `json:"token_endpoint"`
+	Type            string `json:"type"`
+	AccessToken     string `json:"access_token"`
+	RefreshToken    string `json:"refresh_token"`
+	IDToken         string `json:"id_token,omitempty"`
+	IDTokenRetained bool   `json:"id_token_retained,omitempty"`
+	TokenType       string `json:"token_type,omitempty"`
+	ExpiresIn       int    `json:"expires_in,omitempty"`
+	Expire          string `json:"expired"`
+	LastRefresh     string `json:"last_refresh,omitempty"`
+	AccountID       string `json:"account_id"`
+	Email           string `json:"email"`
+	TokenEndpoint   string `json:"token_endpoint"`
 }
 
 type DeviceAuthorization struct {
@@ -278,7 +279,7 @@ func IsDefinitiveRefreshRejection(code string) bool {
 func credentialFromBridge(value cpaembedded.GrokCredential) Credential {
 	return Credential{
 		Type: value.Type, AccessToken: value.AccessToken, RefreshToken: value.RefreshToken,
-		IDToken: value.IDToken, TokenType: value.TokenType, ExpiresIn: value.ExpiresIn,
+		IDToken: value.IDToken, IDTokenRetained: value.IDTokenRetained, TokenType: value.TokenType, ExpiresIn: value.ExpiresIn,
 		Expire: value.Expire, LastRefresh: value.LastRefresh, AccountID: value.AccountID,
 		Email: value.Email, TokenEndpoint: value.TokenEndpoint,
 	}
@@ -287,7 +288,7 @@ func credentialFromBridge(value cpaembedded.GrokCredential) Credential {
 func credentialToBridge(value Credential) cpaembedded.GrokCredential {
 	return cpaembedded.GrokCredential{
 		Type: value.Type, AccessToken: value.AccessToken, RefreshToken: value.RefreshToken,
-		IDToken: value.IDToken, TokenType: value.TokenType, ExpiresIn: value.ExpiresIn,
+		IDToken: value.IDToken, IDTokenRetained: value.IDTokenRetained, TokenType: value.TokenType, ExpiresIn: value.ExpiresIn,
 		Expire: value.Expire, LastRefresh: value.LastRefresh, AccountID: value.AccountID,
 		Email: value.Email, TokenEndpoint: value.TokenEndpoint,
 	}

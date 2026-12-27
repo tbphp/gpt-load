@@ -17,17 +17,18 @@ var ErrGrokCredentialIdentityChanged = errors.New("refreshed grok credential ide
 
 // GrokCredential is GPT-Load's canonical, execution-only xAI OAuth schema.
 type GrokCredential struct {
-	Type          string `json:"type"`
-	AccessToken   string `json:"access_token"`
-	RefreshToken  string `json:"refresh_token"`
-	IDToken       string `json:"id_token,omitempty"`
-	TokenType     string `json:"token_type,omitempty"`
-	ExpiresIn     int    `json:"expires_in,omitempty"`
-	Expire        string `json:"expired"`
-	LastRefresh   string `json:"last_refresh,omitempty"`
-	AccountID     string `json:"account_id"`
-	Email         string `json:"email"`
-	TokenEndpoint string `json:"token_endpoint"`
+	Type            string `json:"type"`
+	AccessToken     string `json:"access_token"`
+	RefreshToken    string `json:"refresh_token"`
+	IDToken         string `json:"id_token,omitempty"`
+	IDTokenRetained bool   `json:"id_token_retained,omitempty"`
+	TokenType       string `json:"token_type,omitempty"`
+	ExpiresIn       int    `json:"expires_in,omitempty"`
+	Expire          string `json:"expired"`
+	LastRefresh     string `json:"last_refresh,omitempty"`
+	AccountID       string `json:"account_id"`
+	Email           string `json:"email"`
+	TokenEndpoint   string `json:"token_endpoint"`
 }
 
 // GrokOptions provides test-only endpoint/clock seams. Production callers use
@@ -150,7 +151,7 @@ func MarshalGrokCredential(credential GrokCredential) ([]byte, error) {
 
 func grokCanonicalFields() map[string]struct{} {
 	return map[string]struct{}{
-		"type": {}, "access_token": {}, "refresh_token": {}, "id_token": {},
+		"type": {}, "access_token": {}, "refresh_token": {}, "id_token": {}, "id_token_retained": {},
 		"token_type": {}, "expires_in": {}, "expired": {}, "last_refresh": {},
 		"account_id": {}, "email": {}, "token_endpoint": {},
 	}

@@ -543,7 +543,12 @@ func classifyGrokObservationFailure(results []grokBillingResult) error {
 }
 
 func grokCredentialTier(credential GrokCredential) *int {
-	for _, token := range []string{credential.AccessToken, credential.IDToken} {
+	// A retained ID token still identifies the account but may predate a plan change.
+	tokens := []string{credential.AccessToken}
+	if !credential.IDTokenRetained {
+		tokens = append(tokens, credential.IDToken)
+	}
+	for _, token := range tokens {
 		parts := strings.Split(strings.TrimSpace(token), ".")
 		if len(parts) < 2 {
 			continue
