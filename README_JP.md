@@ -40,10 +40,6 @@ API キー、サブスクリプションアカウント、トラフィック制�
 <td><strong>Fenno.ai の本プロジェクトへのご支援に感謝します！</strong><br>Fenno.ai はコーディング向けの API ゲートウェイで、Codex の中継を主力としています。GPT、Claude、Grok などのコーディング用モデルを 1 つの API キーで利用でき、OpenAI と Anthropic の両プロトコルに対応。Codex、Claude Code、Cline、OpenCode などの主要な開発ツールに直接接続できます。中国国内と海外の法人向けに、法人間決済と請求書発行に対応しています。<br><strong>新規ユーザーは<a href="https://api.fenno.ai/?utm_source=gpt_load&amp;utm_medium=oss&amp;utm_campaign=fenno_202611&amp;utm_content=readme" target="_blank" rel="sponsored noopener noreferrer">1.99 ドルで 50 ドル分のクレジットを試せます</a>。友人を紹介すると最大 20% の紹介報酬を獲得でき、紹介するほど報酬が増えます。</strong></td>
 </tr>
 <tr>
-<td width="180"><a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=gpt_load" target="_blank" rel="noopener noreferrer"><img src="./screenshot/ofoxai.svg" alt="OfoxAI" width="150"></a></td>
-<td><strong>OfoxAI：テキスト・画像・動画 AI を一つのプラットフォームで</strong><br>OfoxAI は、複数のプロバイダーのテキスト・画像・動画モデルを集約する AI API プラットフォームです。OpenAI 互換 API と Anthropic・Gemini のネイティブ API に対応。開発者は一つのプラットフォームから AI アプリ、エージェント、コンテンツ制作向けのモデルを利用し、タスクに合った機能を選べます。 <a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=gpt_load" target="_blank" rel="noopener noreferrer">OfoxAI のモデルと API を見る →</a></td>
-</tr>
-<tr>
 <td width="180"><a href="https://go.apimart.ai/gh-gpt-load"><img src="./screenshot/apimart.png" alt="APIMart" width="150"></a></td>
 <td>APIMartによる本プロジェクトへのスポンサー支援に感謝します！APIMartはAI画像・動画生成に特化した低価格APIプラットフォームで、GPT-Image-2は1枚$0.006から、1ドルで160枚以上の画像を生成できます。画像と動画の両方に対応する1つの非同期APIで、タスクを送信してIDを取得し、ポーリングまたはコールバックで結果を取得できます。数万枚規模の一括処理でもタイムアウトせず、モデルを切り替えてもコードを変更する必要はありません。従量課金制で月額料金は不要です。<a href="https://go.apimart.ai/gh-gpt-load">こちらの登録リンク</a>から登録して、すぐにご利用いただけます。</td>
 </tr>
