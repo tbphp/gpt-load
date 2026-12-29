@@ -629,11 +629,12 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 	requestHeaders := ginContext.Request.Header.Clone()
 	platformheader.StripRepresentationMetadata(requestHeaders)
 	parsed := &dialect.ParsedRequest{
-		Method:   ginContext.Request.Method,
-		Path:     ginContext.Request.URL.Path,
-		RawQuery: ginContext.Request.URL.RawQuery,
-		Header:   requestHeaders,
-		Body:     body,
+		Method:                    ginContext.Request.Method,
+		Path:                      ginContext.Request.URL.Path,
+		RawQuery:                  ginContext.Request.URL.RawQuery,
+		Header:                    requestHeaders,
+		Body:                      body,
+		AffinityPromptPrefixBytes: snapshot.Settings.AffinityPromptPrefixBytes,
 	}
 	metadata, err := selectedDialect.InspectRequest(parsed)
 	if err != nil {

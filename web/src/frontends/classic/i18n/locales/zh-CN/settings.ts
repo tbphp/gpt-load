@@ -121,6 +121,10 @@ export default {
       affinity_capacity: '缓存容量',
       affinity_capacityEffective: '{value} 条',
       affinity_capacityError: '请输入 1 到 1,000,000 之间的整数。',
+      affinity_prompt_prefix_bytes: '提示词前缀长度',
+      affinity_prompt_prefix_bytesEffective: '{value} 字节',
+      affinity_prompt_prefix_bytesError: '请输入 4,096 到 65,536 之间的整数。',
+      bytes: '字节',
       entries: '条',
     },
     headers: {

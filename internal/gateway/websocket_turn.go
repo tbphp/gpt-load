@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -51,8 +52,21 @@ type websocketRequest struct {
 	lane     string
 }
 
-func inspectWebsocketRequest(body []byte) (websocketRequest, error) {
+func inspectWebsocketRequest(body []byte, prefixBytes int) (websocketRequest, error) {
+	metadata, err := dialect.NewOpenAIResponses().InspectRequest(&dialect.ParsedRequest{
+		Method: http.MethodPost, Path: "/v1/responses", Body: body, AffinityPromptPrefixBytes: prefixBytes,
+	})
+	if err != nil {
+		return websocketRequest{}, ErrUpstreamProtocol
+	}
+	return inspectWebsocketControls(body, metadata)
+}
+
+func inspectWebsocketControls(body []byte, metadata dialect.RequestMetadata) (websocketRequest, error) {
 	value := websocketRequest{}
+	if metadata.Model == nil || *metadata.Model == "" || len(*metadata.Model) > maxDataPlaneModelBytes {
+		return value, ErrUpstreamProtocol
+	}
 	if json.Unmarshal(body, &value.fields) != nil || value.fields == nil {
 		return value, ErrUpstreamProtocol
 	}
@@ -91,10 +105,6 @@ func inspectWebsocketRequest(body []byte) (websocketRequest, error) {
 			return value, ErrUpstreamProtocol
 		}
 		value.required.Continuation = true
-	}
-	metadata, err := dialect.NewOpenAIResponses().InspectRequest(&dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", Body: body})
-	if err != nil || metadata.Model == nil || *metadata.Model == "" || len(*metadata.Model) > maxDataPlaneModelBytes {
-		return value, ErrUpstreamProtocol
 	}
 	metadata.Stream = true
 	metadata.RouteRequirement = execution.RouteRequirementNative
@@ -190,7 +200,8 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		reject(reasonAccessKeyRateLimited)
 		return
 	}
-	original, err := inspectWebsocketRequest(turn.body)
+	prefixBytes := snapshot.Settings.AffinityPromptPrefixBytes
+	original, err := inspectWebsocketRequest(turn.body, prefixBytes)
 	if err != nil {
 		reject(reasonInvalidProtocolRequest)
 		return
@@ -266,9 +277,10 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		if requiredRef != nil {
 			autoQuery.AllowedCredentialRefs = map[uint]state.CredentialRef{requiredRef.ID: *requiredRef}
 		}
-		parsed := &dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", Body: turn.body}
+		parsed := &dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", Body: turn.body, AffinityPromptPrefixBytes: prefixBytes}
+		var metadata dialect.RequestMetadata
 		var failure *reason
-		parsed, _, recorder.autoDecision, failure = h.prepareAutoModel(requestCtx, snapshot, key, dialect.NewOpenAIResponses(), parsed, original.metadata, boundAuto, func() *reason {
+		parsed, metadata, recorder.autoDecision, failure = h.prepareAutoModel(requestCtx, snapshot, key, dialect.NewOpenAIResponses(), parsed, original.metadata, boundAuto, func() *reason {
 			return h.admitAutoQuota(snapshot, &admission)
 		}, autoQuery)
 		if failure != nil {
@@ -280,7 +292,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			return
 		}
 		turn.body = parsed.Body
-		effective, inspectErr := inspectWebsocketRequest(turn.body)
+		effective, inspectErr := inspectWebsocketControls(turn.body, metadata)
 		if inspectErr != nil || validateWebsocketControlMutation(original, effective) != nil {
 			reject(reasonParameterOverrideUnavailable)
 			return
@@ -784,13 +796,19 @@ func sameWebsocketIdentity(a, b state.CredentialRef) bool {
 }
 
 func prepareWebsocketPayload(body []byte, original websocketRequest, selection scheduler.Selection) ([]byte, websocketRequest, error) {
-	effectiveBody, _, err := selection.Group.ParameterOverrides.ApplyWithLimit(protocol.OpenAIResponses, execution.OperationResponsesCreate, *original.metadata.Model, body, maxWebsocketPayloadBytes)
+	effectiveBody, applied, err := selection.Group.ParameterOverrides.ApplyWithLimit(protocol.OpenAIResponses, execution.OperationResponsesCreate, *original.metadata.Model, body, maxWebsocketPayloadBytes)
 	if err != nil {
 		return nil, original, err
 	}
-	effective, err := inspectWebsocketRequest(effectiveBody)
-	if err != nil || validateWebsocketControlMutation(original, effective) != nil {
-		return nil, original, ErrUpstreamProtocol
+	effective := original
+	if applied {
+		effective, err = inspectWebsocketRequest(effectiveBody, 0)
+		if err != nil || validateWebsocketControlMutation(original, effective) != nil {
+			return nil, original, ErrUpstreamProtocol
+		}
+	} else {
+		// 重试仍要使用原始字段，只复制待改写的映射。
+		effective.fields = maps.Clone(original.fields)
 	}
 	model, _ := json.Marshal(optionalModelValue(selection.UpstreamModelID))
 	effective.fields["model"] = model

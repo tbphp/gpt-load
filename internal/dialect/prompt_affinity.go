@@ -9,7 +9,8 @@ import (
 	"gpt-load/internal/protocol"
 )
 
-const maxPromptAffinityRoleBytes = 4 << 10
+// DefaultPromptAffinityRoleBytes 是每个角色参与亲和计算的默认字节上限。
+const DefaultPromptAffinityRoleBytes = 4 << 10
 
 type promptAffinityRoot struct {
 	Messages               []promptAffinityMessage `json:"messages"`
@@ -40,12 +41,16 @@ type canonicalPromptAffinityPrefix struct {
 	User       []string `json:"user"`
 }
 
-func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, body []byte) []byte {
-	if len(bytes.TrimSpace(body)) == 0 {
+func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, req *ParsedRequest) []byte {
+	maxRoleBytes := req.AffinityPromptPrefixBytes
+	if maxRoleBytes == 0 {
+		maxRoleBytes = DefaultPromptAffinityRoleBytes
+	}
+	if len(bytes.TrimSpace(req.Body)) == 0 {
 		return nil
 	}
 	var root promptAffinityRoot
-	if err := json.Unmarshal(body, &root); err != nil {
+	if err := json.Unmarshal(req.Body, &root); err != nil {
 		return nil
 	}
 
@@ -83,8 +88,8 @@ func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, body []byte) 
 		return nil
 	}
 
-	system = boundedPromptText(system, maxPromptAffinityRoleBytes)
-	user = boundedPromptText(user, maxPromptAffinityRoleBytes)
+	system = boundedPromptText(system, maxRoleBytes)
+	user = boundedPromptText(user, maxRoleBytes)
 	if len(user) == 0 {
 		return nil
 	}
