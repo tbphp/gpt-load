@@ -25,8 +25,8 @@ func TestCodexClientModelUsesGPT63AstraTemplate(t *testing.T) {
 		!reflect.DeepEqual(automatic.SupportedReasoningLevels, []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}) {
 		t.Fatalf("GPT-6.3 Astra profile = %#v", automatic)
 	}
-	if model["supports_reasoning_effort_updates"] != false {
-		t.Fatal("CPA has no configuration-update capability for GPT-6.3 Astra")
+	if model["supports_reasoning_effort_updates"] != true {
+		t.Fatal("GPT-6.3 Astra did not advertise configuration updates")
 	}
 	messages, _ := model["model_messages"].(map[string]any)
 	instructions, _ := messages["persistent_instructions"].(string)

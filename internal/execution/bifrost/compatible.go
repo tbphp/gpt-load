@@ -35,7 +35,7 @@ func prepareCompatibleResponsesTools(request *schemas.BifrostResponsesRequest) (
 	if err != nil {
 		return nil, err
 	}
-	request = providerUtils.RewriteResponsesCustomTools(nil, schemas.OpenAI, request)
+	request = providerUtils.RewriteResponsesCustomTools(nil, schemas.OpenAI, request, nil)
 	return providerUtils.FlattenResponsesNamespaceTools(nil, request)
 }
 
