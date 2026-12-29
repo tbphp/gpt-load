@@ -20,11 +20,11 @@
   "dependencies": {
     "@internationalized/date": "3.12.4",
     "@lucide/vue": "1.96.0",
-    "@tanstack/vue-query": "5.108.9",
-    "reka-ui": "2.12.0",
+    "@tanstack/vue-query": "5.109.0",
+    "reka-ui": "2.13.1",
     "vue": "3.5.48",
-    "vue-i18n": "11.6.0",
-    "vue-router": "5.7.6"
+    "vue-i18n": "11.7.1",
+    "vue-router": "5.7.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -38,6 +38,6 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.4.6",
-    "vue-tsc": "3.4.4"
+    "vue-tsc": "3.4.5"
   }
 }
