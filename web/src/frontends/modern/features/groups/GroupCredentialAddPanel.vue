@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { credentialExample } from '@shared/api-key-credential'
 import { computed, ref } from 'vue'
 import { useMessageSource } from '@modern/app/messages'
 import { useI18n } from 'vue-i18n'
@@ -28,7 +29,7 @@ const subscription = computed(() => props.group.connectionType === 'subscription
 const count = computed(() =>
   subscription.value
     ? stages.value.filter((stage) => stage.status === 'ready').length
-    : credentialCount(credentials.value, props.channel),
+    : credentialCount(credentials.value),
 )
 const awaiting = computed(() =>
   stages.value.some((stage) =>
@@ -116,6 +117,11 @@ useMessageSource(() => (error.value ? { text: error.value, tone: 'danger' } : un
       v-model="credentials"
       :label="t('groupCreate.credentials')"
       :hint="t('groupDetail.credentialsHelp')"
+      :placeholder="
+        channel.credentialFields.some((field) => field.key === 'api_key')
+          ? credentialExample
+          : undefined
+      "
       :rows="12"
       :disabled="locked"
       autocomplete="off"

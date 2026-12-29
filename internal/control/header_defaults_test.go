@@ -10,7 +10,10 @@ import (
 
 func TestControlHeaderDefaults(t *testing.T) {
 	rules := state.HeaderRules{Default: map[string]string{"User-Agent": "Go-http-client/1.1", "X-Template": "${API_KEY}"}}
-	headers := applyControlHeaderRules(rules, "fixture-token")
+	headers, err := applyControlHeaderRules(rules, "fixture-token", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if headers.Get("User-Agent") != "Go-http-client/1.1" || headers.Get("X-Template") != "fixture-token" {
 		t.Fatal(headers)
 	}

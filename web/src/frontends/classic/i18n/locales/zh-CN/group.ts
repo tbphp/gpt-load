@@ -211,6 +211,8 @@ export default {
         headers: '上游请求头规则',
         danger: '危险区域',
       },
+      credentialVariableHint:
+        '在请求头或参数覆盖的字符串值中填写 {variable}，即可引用当前密钥的 meta.account。缺少引用字段时会跳过该密钥。',
       headers: {
         description: '发往上游前设置、覆盖或移除的请求头规则；覆盖后将完整替换全局规则，不做合并。',
       },

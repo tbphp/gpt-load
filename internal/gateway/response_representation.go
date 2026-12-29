@@ -780,9 +780,9 @@ func credentialLiteralRemains(source string, residual *strings.Replacer) bool {
 	return residual != nil && residual.Replace(source) != source
 }
 
-// 业务还原只保护认证材料。账号邮箱等元信息仍保留在原有日志遮盖集合中。
+// 业务还原保护认证材料和复合密钥中的长值。订阅账号邮箱仍只参与日志遮盖。
 func restorationCredentialSecrets(input ForwardInput) []string {
-	fallback := append(append([]string(nil), input.CredentialSecrets...), input.APIKey)
+	fallback := input.responseSecrets(true)
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(input.Credential.Data(), &fields) != nil || len(fields) == 0 {
 		return fallback
@@ -813,6 +813,11 @@ func restorationCredentialSecrets(input ForwardInput) []string {
 	}
 	if len(secrets) == 0 {
 		return fallback
+	}
+	for _, value := range input.credentialMeta {
+		if len(value) >= redact.MinResponseSubstringBytes {
+			secrets = append(secrets, value)
+		}
 	}
 	return append(secrets, input.APIKey)
 }

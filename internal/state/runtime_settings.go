@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"gpt-load/internal/credentialmeta"
 	"gpt-load/internal/health"
 	"gpt-load/internal/parameteroverride"
 	"gpt-load/internal/platform/config"
@@ -637,6 +638,9 @@ func parseHeaderRulesWithPolicy(
 				text, ok := rawValue.(string)
 				if !ok {
 					return HeaderRules{}, fmt.Errorf("%s.%s.%s must be a string", settingName, action, name)
+				}
+				if settingName == SettingHeaderRules && credentialmeta.Validate(text) != nil {
+					return HeaderRules{}, fmt.Errorf("%s.%s.%s contains invalid credential placeholder", settingName, action, name)
 				}
 				if !validHTTPHeaderValue(text) {
 					return HeaderRules{}, fmt.Errorf("%s.%s.%s contains invalid header value", settingName, action, name)

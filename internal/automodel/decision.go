@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpt-load/internal/parameteroverride"
 	"gpt-load/internal/reasoning"
 	"gpt-load/internal/usage"
 )
@@ -23,6 +24,8 @@ type Selection struct {
 }
 
 type Decision struct {
+	// 含变量的预设在选定凭据后按次执行，续接和日志都不保存展开结果。
+	DeferredOverrides parameteroverride.Rules `json:"-"`
 	// RemovedParameterPaths 仅供当前请求的执行尝试使用，不进入日志或持久化数据。
 	RemovedParameterPaths [][]string       `json:"-"`
 	PresetReasoning       reasoning.Config `json:"preset_reasoning"`

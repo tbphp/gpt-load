@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
 
 	"gpt-load/internal/channel/modules"
 	"gpt-load/internal/channel/spec"
+	"gpt-load/internal/credentialmeta"
 	"gpt-load/internal/execution"
 	"gpt-load/internal/protocol"
 )
@@ -196,6 +198,7 @@ func (p Params) CanonicalJSON() json.RawMessage { return canonicalJSON(p.values)
 // Credential is one validated credential object. Its fields are never marshaled implicitly.
 type Credential struct {
 	values map[string]string
+	meta   map[string]string
 }
 
 // Value returns one normalized credential field without exposing the backing map.
@@ -205,7 +208,24 @@ func (c Credential) Value(key string) (string, bool) {
 }
 
 // CanonicalJSON explicitly returns the credential object for encryption or execution.
-func (c Credential) CanonicalJSON() json.RawMessage { return canonicalJSON(c.values) }
+func (c Credential) CanonicalJSON() json.RawMessage {
+	if len(c.meta) == 0 {
+		return canonicalJSON(c.values)
+	}
+	fields := make(map[string]any, len(c.values)+1)
+	for key, value := range c.values {
+		fields[key] = value
+	}
+	fields["meta"] = c.meta
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		panic(fmt.Sprintf("encode validated credential: %v", err))
+	}
+	return encoded
+}
+
+// Metadata 返回独立副本，元数据不参与渠道字段查找或认证。
+func (c Credential) Metadata() map[string]string { return maps.Clone(c.meta) }
 
 // MarshalJSON prevents accidental serialization of credential names or values.
 func (c Credential) MarshalJSON() ([]byte, error) { return []byte(`{}`), nil }
@@ -557,7 +577,22 @@ func (r *Registry) ValidateCredential(id ID, raw json.RawMessage) (Credential, e
 	if !ok {
 		return Credential{}, &ValidationError{Field: "channel_id", Reason: "unknown channel"}
 	}
-	values, err := definition.credentials.validate("credential", raw)
+	object, err := decodeStrictObject(raw)
+	if err != nil {
+		return Credential{}, &ValidationError{Field: "credential", Reason: err.Error()}
+	}
+	// 仅显式使用 api_key 认证时接受 meta，保留各渠道原有的严格字段校验。
+	var meta map[string]string
+	if data, exists := object["meta"]; exists && definition.connection.Type == spec.ConnectionAPIKey {
+		if _, hasKey := object["api_key"]; hasKey {
+			meta, err = credentialmeta.Parse(data)
+			if err != nil {
+				return Credential{}, &ValidationError{Field: "credential.meta", Reason: "invalid metadata"}
+			}
+			delete(object, "meta")
+		}
+	}
+	values, err := definition.credentials.validateObject("credential", object)
 	if err != nil {
 		return Credential{}, err
 	}
@@ -566,7 +601,7 @@ func (r *Registry) ValidateCredential(id ID, raw json.RawMessage) (Credential, e
 			return Credential{}, err
 		}
 	}
-	return Credential{values: values}, nil
+	return Credential{values: values, meta: meta}, nil
 }
 
 // Resolve validates params and produces a provider-neutral execution target.
@@ -663,6 +698,10 @@ func (s objectSchema) validate(prefix string, raw json.RawMessage) (map[string]s
 	if err != nil {
 		return nil, &ValidationError{Field: prefix, Reason: err.Error()}
 	}
+	return s.validateObject(prefix, object)
+}
+
+func (s objectSchema) validateObject(prefix string, object map[string]json.RawMessage) (map[string]string, error) {
 	byKey := make(map[string]fieldSpec, len(s))
 	for _, field := range s {
 		byKey[field.descriptor.Key] = field

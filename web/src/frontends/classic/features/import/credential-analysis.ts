@@ -1,3 +1,4 @@
+import { credentialLines } from '@shared/api-key-credential'
 export interface CredentialAnalysis {
   raw: string
   nonEmptyCount: number
@@ -7,22 +8,8 @@ export interface CredentialAnalysis {
   tooManyCredentials: boolean
 }
 
-const structuredCredentialChannels = new Set(['azure_openai', 'aws_bedrock', 'google_vertex'])
-
-export function analyzeCredentials(raw: string, channelID = ''): CredentialAnalysis {
-  const normalizedRaw = raw.replace(/\r/g, '')
-  const trimmedRaw = normalizedRaw.trim()
-  const wholeObject =
-    structuredCredentialChannels.has(channelID) &&
-    trimmedRaw.startsWith('{') &&
-    (() => {
-      try {
-        return typeof JSON.parse(trimmedRaw) === 'object'
-      } catch {
-        return false
-      }
-    })()
-  const lines = (wholeObject ? [trimmedRaw] : normalizedRaw.split('\n')).map((line) => line.trim())
+export function analyzeCredentials(raw: string): CredentialAnalysis {
+  const lines = credentialLines(raw)
   const nonEmpty = lines.filter(Boolean)
   const seen = new Set<string>()
   let duplicateCount = 0

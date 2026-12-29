@@ -1,3 +1,4 @@
+import { credentialLines } from '@shared/api-key-credential'
 import type { GroupChannel, ModelDraft } from '@modern/api/group-create'
 
 export interface GroupDraftModel {
@@ -156,22 +157,8 @@ export function modelErrors(models: readonly GroupDraftModel[]): Map<number, 'id
   return errors
 }
 
-export function credentialCount(raw: string, channel: GroupChannel | undefined): number {
-  const value = raw.trim()
-  if (!value) return 0
-  if (
-    channel &&
-    (channel.credentialFields.length !== 1 || channel.credentialFields[0]?.key !== 'api_key') &&
-    value.startsWith('{')
-  ) {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return 1
-    } catch {
-      /* 多行 JSON 凭据继续按行统计，完整校验交给后端。 */
-    }
-  }
-  return value.split(/\r?\n/u).filter((line) => line.trim()).length
+export function credentialCount(raw: string): number {
+  return credentialLines(raw).filter(Boolean).length
 }
 export function validBaseURL(value: string): boolean {
   try {

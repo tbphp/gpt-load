@@ -142,10 +142,26 @@ func (handler *Handler) handleMistralRealtime(c *gin.Context, request *dataPlane
 	proxyMistralRealtime(c.Request.Context(), client, upstream)
 }
 
+type mistralRealtimeUpstream struct {
+	*websocket.Conn
+	mask streamCredentialMask
+}
+
+type mistralRealtimeHandshake struct {
+	dialer   *websocket.Dialer
+	endpoint string
+	header   http.Header
+	secrets  []string
+}
+
+var reasonMistralMetadataUnavailable = reason{
+	Status: http.StatusServiceUnavailable, Code: "credential_metadata_unavailable", Message: "Credential metadata is missing or invalid.",
+}
+
 // dialMistralRealtime selects one upstream credential and completes its
 // WebSocket handshake. A failed handshake is judged before the client is
 // upgraded, and only the final 429 receives Retry-After.
-func (handler *Handler) dialMistralRealtime(ctx context.Context, c *gin.Context, request *dataPlaneRequestContext, recorder *requestRecorder, model, rawQuery string) (*websocket.Conn, string, func(), *reason) {
+func (handler *Handler) dialMistralRealtime(ctx context.Context, c *gin.Context, request *dataPlaneRequestContext, recorder *requestRecorder, model, rawQuery string) (*mistralRealtimeUpstream, string, func(), *reason) {
 	query := scheduler.Query{
 		ClientProtocol:        request.selectedRoute.Protocol,
 		Operation:             execution.OperationMistralRealtimeTranscription,
@@ -161,7 +177,8 @@ func (handler *Handler) dialMistralRealtime(ctx context.Context, c *gin.Context,
 	iterator := scheduler.New(request.snapshot, handler.registry, query)
 	failure := reasonNoCandidate
 	var cooldownUntil time.Time
-	for sequence := 1; sequence <= retryAttemptLimit(request.snapshot.Settings.RetryCount); sequence++ {
+	limit := retryAttemptLimit(request.snapshot.Settings.RetryCount)
+	for attempts := 0; attempts < limit; {
 		if ctx.Err() != nil {
 			value := reason{Status: http.StatusGatewayTimeout, Code: "mistral_realtime_timeout", Message: "Realtime transcription timed out."}
 			return nil, "", nil, &value
@@ -179,6 +196,17 @@ func (handler *Handler) dialMistralRealtime(ctx context.Context, c *gin.Context,
 			return nil, "", nil, &value
 		}
 		ref := query.AllowedCredentialRefs[selection.CredentialID]
+		handshake, prepareFailure := handler.prepareMistralRealtimeHandshake(selection, ref, rawQuery)
+		if prepareFailure == &reasonMistralMetadataUnavailable {
+			// Next 已标记当前凭据为已尝试。未拨号时不消耗次数，也不跳过同档凭据。
+			if attempts == 0 {
+				failure = *prepareFailure
+			}
+			continue
+		}
+		if prepareFailure != nil {
+			return nil, "", nil, prepareFailure
+		}
 		releaseGroup, rejection := handler.acquireGroupConcurrency(selection.GroupID)
 		if rejection != nil {
 			return nil, "", nil, rejection
@@ -189,10 +217,11 @@ func (handler *Handler) dialMistralRealtime(ctx context.Context, c *gin.Context,
 				releaseGroup()
 			}
 		}()
-		conn, dialFailure, decision := handler.dialMistralRealtimeSelection(ctx, recorder, selection, ref, rawQuery, sequence)
+		attempts++
+		conn, dialFailure, decision := handler.dialMistralRealtimeSelection(ctx, recorder, selection, ref, handshake, attempts)
 		if dialFailure == nil {
 			transferred = true
-			return conn, *selection.UpstreamModelID, releaseGroup, nil
+			return &mistralRealtimeUpstream{Conn: conn, mask: newStreamCredentialMask(handshake.secrets)}, *selection.UpstreamModelID, releaseGroup, nil
 		}
 		releaseGroup()
 		failure = *dialFailure
@@ -222,42 +251,49 @@ func (handler *Handler) setMistralRealtimeRetryAfter(c *gin.Context, failure rea
 	setCooldownRetryAfter(c, until, handler.now())
 }
 
-// dialMistralRealtimeSelection dials one selected credential. The upstream
-// status is kept for the client, health decision, and request log.
-func (handler *Handler) dialMistralRealtimeSelection(ctx context.Context, recorder *requestRecorder, selection scheduler.Selection, ref state.CredentialRef, rawQuery string, sequence int) (*websocket.Conn, *reason, health.Decision) {
+func (handler *Handler) prepareMistralRealtimeHandshake(selection scheduler.Selection, ref state.CredentialRef, rawQuery string) (*mistralRealtimeHandshake, *reason) {
 	encrypted, exists := handler.registry.ActiveEncryptedCredentialDataIfMatch(ref)
 	if !exists {
-		value := reasonConfigurationChanged
-		return nil, &value, health.Decision{}
+		return nil, &reasonConfigurationChanged
 	}
 	plain, err := handler.encryption.Decrypt(encrypted)
 	if err != nil {
-		value := reasonConfigurationChanged
-		return nil, &value, health.Decision{}
+		return nil, &reasonConfigurationChanged
 	}
 	credential, err := normalizeChannelCredential(handler.channels, handler.subscriptions, selection.ChannelID, selection.Group.ConnectionType, plain)
 	if err != nil || credential.apiKey == "" {
-		value := reasonConfigurationChanged
-		return nil, &value, health.Decision{}
+		return nil, &reasonConfigurationChanged
 	}
 	endpoint, err := mistralRealtimeUpstreamURL(selection.ResolvedTarget.TargetConfig, *selection.UpstreamModelID, rawQuery)
 	if err != nil {
-		value := reasonInvalidProtocolRequest
-		return nil, &value, health.Decision{}
+		return nil, &reasonInvalidProtocolRequest
 	}
 	effective, _, err := resolveAttemptProxy(handler.encryption, selection.Group.Proxy, ref)
 	if err != nil {
-		value := reasonConfigurationChanged
-		return nil, &value, health.Decision{}
+		return nil, &reasonConfigurationChanged
 	}
 	dialer, err := mistralRealtimeDialer(effective)
 	if err != nil {
-		value := reasonConfigurationChanged
-		return nil, &value, health.Decision{}
+		return nil, &reasonConfigurationChanged
 	}
-	header := http.Header{"Authorization": {"Bearer " + credential.apiKey}}
+	// 仅应用显式上游规则。WebSocket 协议握手字段由拨号器生成。
+	header := make(http.Header)
+	if err := selection.Group.HeaderRules.ApplyRequest(header, credential.apiKey, credential.meta); err != nil {
+		return nil, &reasonMistralMetadataUnavailable
+	}
+	sanitizeUpstreamRequestHeaders(header)
+	for name := range header {
+		if strings.HasPrefix(strings.ToLower(name), "sec-websocket-") {
+			delete(header, name)
+		}
+	}
+	header.Set("Authorization", "Bearer "+credential.apiKey)
+	return &mistralRealtimeHandshake{dialer: dialer, endpoint: endpoint, header: header, secrets: credential.secrets}, nil
+}
+
+func (handler *Handler) dialMistralRealtimeSelection(ctx context.Context, recorder *requestRecorder, selection scheduler.Selection, ref state.CredentialRef, handshake *mistralRealtimeHandshake, sequence int) (*websocket.Conn, *reason, health.Decision) {
 	started := recorder.beforeForward()
-	conn, response, dialErr := dialer.DialContext(ctx, endpoint, header)
+	conn, response, dialErr := handshake.dialer.DialContext(ctx, handshake.endpoint, handshake.header)
 	completed := handler.requestNow()
 	if dialErr == nil {
 		recorder.attempts = append(recorder.attempts, telemetry.Attempt{
@@ -306,7 +342,7 @@ func (handler *Handler) dialMistralRealtimeSelection(ctx context.Context, record
 		DefaultRateLimitCooldown: subscriptionruntime.DefaultRefreshFailureCooldown,
 		Method:                   http.MethodGet, Operation: execution.OperationMistralRealtimeTranscription,
 	})
-	recorder.recordAttempt(selection, credential.secrets, result, decision, started, completed)
+	recorder.recordAttempt(selection, handshake.secrets, result, decision, started, completed)
 	handler.applyGroupDecisionEffect(selection.Group, ref, ref.Version, decision, status, handler.now(), *selection.UpstreamModelID)
 	return nil, &value, decision
 }
@@ -387,8 +423,8 @@ func mistralRealtimeUpstreamURL(targetConfig json.RawMessage, upstreamModel, raw
 }
 
 // proxyMistralRealtime copies frames both ways until either side closes.
-// It does not parse audio or transcription events.
-func proxyMistralRealtime(ctx context.Context, client, upstream *websocket.Conn) {
+// 仅遮盖上游文本帧中的已知凭据，双向音频帧保持原样。
+func proxyMistralRealtime(ctx context.Context, client *websocket.Conn, upstream *mistralRealtimeUpstream) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var once sync.Once
@@ -414,13 +450,19 @@ func proxyMistralRealtime(ctx context.Context, client, upstream *websocket.Conn)
 			if err != nil || len(body) > mistralRealtimeReadLimit {
 				return
 			}
+			if src == upstream.Conn && kind == websocket.TextMessage {
+				body, err = upstream.mask.apply(body, mistralRealtimeReadLimit)
+				if err != nil {
+					return
+				}
+			}
 			_ = dst.SetWriteDeadline(time.Now().Add(30 * time.Second))
 			if err := dst.WriteMessage(kind, body); err != nil {
 				return
 			}
 		}
 	}
-	go copyFrames(upstream, client)
-	go copyFrames(client, upstream)
+	go copyFrames(upstream.Conn, client)
+	go copyFrames(client, upstream.Conn)
 	group.Wait()
 }

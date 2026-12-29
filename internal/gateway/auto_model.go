@@ -245,12 +245,16 @@ func (handler *Handler) prepareAutoModel(ctx context.Context, snapshot *state.Co
 	if query.ResponsesWebsocket != nil {
 		bodyLimit = maxWebsocketPayloadBytes
 	}
-	body, _, err := chosen.Rules.ApplyWithLimit(selectedDialect.Protocol(), metadata.Operation, chosen.Model, rewritten.Body, bodyLimit)
-	if err != nil || int64(len(body)) > bodyLimit {
+	if chosen.Rules.UsesMetadata() {
+		// 按预设原有顺序整体延后，避免重复执行删除或覆盖客户端传入的占位符。
+		decision.DeferredOverrides = chosen.Rules
+	} else {
+		rewritten.Body, _, err = chosen.Rules.ApplyWithLimit(selectedDialect.Protocol(), metadata.Operation, chosen.Model, rewritten.Body, bodyLimit)
+	}
+	if err != nil || int64(len(rewritten.Body)) > bodyLimit {
 		return parsed, metadata, decision, &reasonParameterOverrideUnavailable
 	}
 	decision.RemovedParameterPaths = chosen.Rules.RemovedPaths(selectedDialect.Protocol(), metadata.Operation, chosen.Model)
-	rewritten.Body = body
 	updated, err := selectedDialect.InspectRequest(rewritten)
 	if err != nil {
 		return parsed, metadata, decision, &reasonParameterOverrideUnavailable
@@ -307,6 +311,30 @@ func (handler *Handler) executeAutoDecision(ctx context.Context, snapshot *state
 	return decision
 }
 
+func (recorder *requestRecorder) hasDeferredPreset() bool {
+	return recorder.autoDecision != nil && !recorder.autoDecision.DeferredOverrides.Empty()
+}
+
+// 路由已确定。每次尝试从未展开的请求重新计算预设，随后再应用分组规则。
+func (recorder *requestRecorder) applyDeferredPreset(
+	request *dialect.ParsedRequest, selected dialect.Dialect, operation execution.Operation, limit int64, meta map[string]string,
+) (*dialect.ParsedRequest, error) {
+	decision := recorder.autoDecision
+	body, applied, err := decision.DeferredOverrides.ApplyWithMetadata(
+		selected.Protocol(), operation, decision.Selection.TargetModel, request.Body, limit, meta,
+	)
+	if err != nil || !applied {
+		return request, err
+	}
+	prepared := withRequestBody(request, body)
+	observed, err := selected.InspectRequest(prepared)
+	if err != nil {
+		return request, err
+	}
+	decision.PresetReasoning = observed.Reasoning.Clone()
+	return prepared, nil
+}
+
 func (recorder *requestRecorder) autoSelection() *automodel.Selection {
 	if recorder == nil || recorder.autoDecision == nil {
 		return nil
@@ -320,6 +348,7 @@ func (recorder *requestRecorder) autoLogDecision() *automodel.Decision {
 		return nil
 	}
 	copy := *recorder.autoDecision
+	copy.DeferredOverrides = parameteroverride.Rules{}
 	copy.RemovedParameterPaths = nil
 	copy.Selection.ParameterOverrides = nil
 	copy.Selection.TaskFingerprint = ""

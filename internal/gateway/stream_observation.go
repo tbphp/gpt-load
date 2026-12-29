@@ -73,6 +73,7 @@ type streamEventObserver struct {
 // wire prefix; callers that use it may mark a returned terminal boundary
 // forwarded only after that prefix has been written and flushed successfully.
 type sseEventObservationBuffer struct {
+	mask            streamCredentialMask
 	pending         []byte
 	pendingTerminal bool
 	maxEventBytes   int
@@ -96,6 +97,9 @@ func (buffer *sseEventObservationBuffer) push(chunk []byte) ([]byte, bool, error
 	}
 	buffer.pending = append(buffer.pending, chunk...)
 	wire := buffer.pending
+	// 只在发生替换时复制输出。观察、计费与续接仍使用原始完整事件。
+	var rewritten []byte
+	copied := 0
 	consumed := 0
 	terminal := false
 	for {
@@ -123,19 +127,32 @@ func (buffer *sseEventObservationBuffer) push(chunk []byte) ([]byte, bool, error
 			if len(buffer.pending) > buffer.maxEventBytes {
 				return nil, false, errSSEEventTooLarge
 			}
+			if rewritten != nil {
+				return append(rewritten, wire[copied:consumed]...), terminal, nil
+			}
 			return wire[:consumed], terminal, nil
 		}
 		if eventEnd > buffer.maxEventBytes {
 			return nil, false, errSSEEventTooLarge
 		}
 
-		terminalEvent, err := buffer.observeEvent(buffer.pending[:eventEnd])
+		event := buffer.pending[:eventEnd]
+		safe, err := buffer.mask.event(event, buffer.maxEventBytes)
+		if err != nil {
+			return nil, false, err
+		}
+		if !bytes.Equal(safe, event) {
+			rewritten = append(rewritten, wire[copied:consumed]...)
+			rewritten = append(rewritten, safe...)
+			copied = consumed + eventEnd
+		}
+		terminalEvent, err := buffer.observeEvent(event)
 		if err != nil {
 			return nil, false, err
 		}
 		buffer.discard(eventEnd)
 		consumed += eventEnd
-		buffer.scanner.AfterEvent(eventEnd, eventEnd)
+		buffer.scanner.AfterEvent(eventEnd, len(safe))
 		if terminalEvent && buffer.scanner.optionalLineFeed {
 			buffer.pendingTerminal = true
 		} else {

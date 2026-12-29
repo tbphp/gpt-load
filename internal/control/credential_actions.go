@@ -150,11 +150,12 @@ func (s *Service) DownloadAllGroupCredentials(
 
 // credentialTextLine 保持普通 Key 一行一个，结构化凭据保留完整 JSON 以便重新导入。
 func credentialTextLine(canonical json.RawMessage) (string, error) {
-	var fields map[string]string
+	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(canonical, &fields); err != nil {
 		return "", app_errors.ErrInternalServer
 	}
-	if key, ok := fields["api_key"]; ok && len(fields) == 1 &&
+	var key string
+	if raw, ok := fields["api_key"]; ok && len(fields) == 1 && json.Unmarshal(raw, &key) == nil &&
 		!strings.ContainsAny(key, "\r\n") && !strings.HasPrefix(key, "{") {
 		return key, nil
 	}

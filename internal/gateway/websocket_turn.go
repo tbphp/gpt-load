@@ -19,6 +19,7 @@ import (
 	"gpt-load/internal/accessquota"
 	"gpt-load/internal/automodel"
 	"gpt-load/internal/codexrecovery"
+	"gpt-load/internal/credentialmeta"
 	"gpt-load/internal/dialect"
 	"gpt-load/internal/execution"
 	"gpt-load/internal/execution/responsealias"
@@ -422,7 +423,57 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			}
 			ref = query.AllowedCredentialRefs[selection.CredentialID]
 		}
-		payload, effective, err := prepareWebsocketPayload(turn.body, original, selection)
+		encrypted, ok := h.registry.ActiveEncryptedCredentialDataIfMatch(ref)
+		if !ok {
+			encryptedRetry = nil
+			if binding == nil && requiredRef == nil {
+				continue
+			}
+			reject(reasonConfigurationChanged)
+			return
+		}
+		plain, err := h.encryption.Decrypt(encrypted)
+		if err != nil {
+			encryptedRetry = nil
+			if recordPreparationFailure(selection, ref, "credential_decrypt_failed", "Stored credential could not be decrypted.", execution.ErrorScopeCredential) {
+				continue
+			}
+			return
+		}
+		credential, err := normalizeChannelCredential(h.channels, h.subscriptions, selection.ChannelID, selection.Group.ConnectionType, plain)
+		if err != nil {
+			encryptedRetry = nil
+			if recordPreparationFailure(selection, ref, "credential_normalization_failed", "Stored credential could not be prepared.", execution.ErrorScopeCredential) {
+				continue
+			}
+			return
+		}
+		payload := turn.body
+		if recorder.hasDeferredPreset() {
+			preset, presetErr := recorder.applyDeferredPreset(
+				&dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", Body: turn.body},
+				dialect.NewOpenAIResponses(), execution.OperationResponsesCreate, maxWebsocketPayloadBytes, credential.meta,
+			)
+			payload, err = preset.Body, presetErr
+		}
+		var effective websocketRequest
+		if err == nil {
+			payload, effective, err = prepareWebsocketPayload(payload, original, selection, credential.meta)
+		}
+		var upstreamHeaders http.Header
+		// Origin 已在客户端握手时校验，显式上游规则随后照常应用。
+		clientHeaders := s.request.Header.Clone()
+		clientHeaders.Del("Origin")
+		if err == nil {
+			upstreamHeaders, err = credential.requestHeaders(clientHeaders, selection.Group.HeaderRules)
+		}
+		if errors.Is(err, credentialmeta.ErrUnavailable) {
+			encryptedRetry = nil
+			if recordPreparationFailure(selection, ref, "credential_metadata_unavailable", "Credential metadata is missing or invalid.", execution.ErrorScopeCredential) {
+				continue
+			}
+			return
+		}
 		if err != nil {
 			if binding != nil || requiredRef != nil {
 				reject(reasonParameterOverrideUnavailable)
@@ -470,31 +521,6 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			reject(reasonWebsocketCapability)
 			return
 		}
-		encrypted, ok := h.registry.ActiveEncryptedCredentialDataIfMatch(ref)
-		if !ok {
-			if binding == nil && requiredRef == nil {
-				releaseInput()
-				continue
-			}
-			reject(reasonConfigurationChanged)
-			return
-		}
-		plain, err := h.encryption.Decrypt(encrypted)
-		if err != nil {
-			if recordPreparationFailure(selection, ref, "credential_decrypt_failed", "Stored credential could not be decrypted.", execution.ErrorScopeCredential) {
-				releaseInput()
-				continue
-			}
-			return
-		}
-		credential, err := normalizeChannelCredential(h.channels, h.subscriptions, selection.ChannelID, selection.Group.ConnectionType, plain)
-		if err != nil {
-			if recordPreparationFailure(selection, ref, "credential_normalization_failed", "Stored credential could not be prepared.", execution.ErrorScopeCredential) {
-				releaseInput()
-				continue
-			}
-			return
-		}
 		proxy, fingerprint, err := resolveAttemptProxy(h.encryption, selection.Group.Proxy, ref)
 		if err != nil {
 			code, summary, scope := "group_proxy_prepare_failed", "Group proxy configuration could not be prepared.", execution.ErrorScopeGroup
@@ -512,10 +538,19 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		if id == "" {
 			id = "untracked"
 		}
-		parsed := &dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", RawQuery: s.request.URL.RawQuery, Header: s.request.Header.Clone(), Body: payload}
-		// 来源校验属于客户端连接；显式上游 HeaderRules 随后照常应用。
-		parsed.Header.Del("Origin")
-		input := ForwardInput{Dialect: dialect.NewOpenAIResponses(), ObserveUsage: effective.metadata.ObserveUsage, Group: selection.Group, APIKey: credential.apiKey, CredentialSecrets: credential.secrets, Request: parsed, ExternalModel: model, UpstreamModelID: optionalModelValue(selection.UpstreamModelID), RequestID: id, AttemptID: id + ":" + strconv.Itoa(sequence), AttemptSequence: uint32(sequence), ClientProtocol: protocol.OpenAIResponses, Operation: execution.OperationResponsesCreate, RouteRequirement: execution.RouteRequirementNative, ResponsesStorePreference: original.metadata.ResponsesStorePreference, ChannelID: string(selection.ChannelID), RouteMode: execution.RouteNative, TargetConfig: selection.ResolvedTarget.TargetConfig, Credential: execution.NewCredentialSnapshot(ref.ID, ref.Version, ref.IdentityGeneration, credential.payload), Proxy: proxy, ProxyFingerprint: fingerprint}
+		parsed := &dialect.ParsedRequest{Method: http.MethodPost, Path: "/v1/responses", RawQuery: s.request.URL.RawQuery, Header: clientHeaders, Body: payload}
+		input := ForwardInput{
+			upstreamHeaders: upstreamHeaders, credentialMeta: credential.meta,
+			Dialect: dialect.NewOpenAIResponses(), ObserveUsage: effective.metadata.ObserveUsage,
+			Group: selection.Group, APIKey: credential.apiKey, CredentialSecrets: credential.secrets,
+			Request: parsed, ExternalModel: model, UpstreamModelID: optionalModelValue(selection.UpstreamModelID),
+			RequestID: id, AttemptID: id + ":" + strconv.Itoa(sequence), AttemptSequence: uint32(sequence),
+			ClientProtocol: protocol.OpenAIResponses, Operation: execution.OperationResponsesCreate, RouteRequirement: execution.RouteRequirementNative,
+			ResponsesStorePreference: original.metadata.ResponsesStorePreference,
+			ChannelID:                string(selection.ChannelID), RouteMode: execution.RouteNative, TargetConfig: selection.ResolvedTarget.TargetConfig,
+			Credential: execution.NewCredentialSnapshot(ref.ID, ref.Version, ref.IdentityGeneration, credential.payload),
+			Proxy:      proxy, ProxyFingerprint: fingerprint,
+		}
 		if redactionMayRestore(parsed, snapshot.RequestRedaction.Reversible()) {
 			input.RedactionCipher = redactionCipher
 		}
@@ -783,8 +818,8 @@ func sameWebsocketIdentity(a, b state.CredentialRef) bool {
 	return a.ID == b.ID && a.GroupID == b.GroupID && a.IdentityGeneration == b.IdentityGeneration
 }
 
-func prepareWebsocketPayload(body []byte, original websocketRequest, selection scheduler.Selection) ([]byte, websocketRequest, error) {
-	effectiveBody, _, err := selection.Group.ParameterOverrides.ApplyWithLimit(protocol.OpenAIResponses, execution.OperationResponsesCreate, *original.metadata.Model, body, maxWebsocketPayloadBytes)
+func prepareWebsocketPayload(body []byte, original websocketRequest, selection scheduler.Selection, meta map[string]string) ([]byte, websocketRequest, error) {
+	effectiveBody, _, err := selection.Group.ParameterOverrides.ApplyWithMetadata(protocol.OpenAIResponses, execution.OperationResponsesCreate, *original.metadata.Model, body, maxWebsocketPayloadBytes, meta)
 	if err != nil {
 		return nil, original, err
 	}
@@ -1005,6 +1040,7 @@ func (s *websocketConnection) runWebsocketAttempt(ctx context.Context, cancel co
 			idle.stop()
 		}
 	}()
+	mask := newStreamCredentialMask(input.responseSecrets(true))
 	var restored *websocketRedactionOutput
 	if input.RedactionCipher != nil {
 		restored = newWebsocketRedactionOutput(credentialSafeRestore(input.RedactionCipher.RestoreText, restorationCredentialSecrets(input)), requestDeclaresJSONOutput(protocol.OpenAIResponses, input.Request.Body))
@@ -1122,12 +1158,21 @@ func (s *websocketConnection) runWebsocketAttempt(ctx context.Context, cancel co
 		if observer.sawTerminal && !providerError {
 			recorder.finishTiming()
 		}
+		originalBody := body
 		if providerError {
 			observer.observeError(body, summarizeErrorBody(
 				recorder.redactor, body, "Upstream WebSocket request failed.",
 				resolvedErrorSummarySecretValues(input.APIKey, input.Group.HeaderRules, input.CredentialSecrets...)...,
 			))
 			body = recorder.redactor.Bytes(body, input.CredentialSecrets...)
+		} else {
+			safe, maskErr := mask.apply(body, s.handler.websocketLimits.message)
+			if maskErr != nil {
+				return ErrUpstreamProtocol
+			}
+			body = safe
+		}
+		if providerError || (len(event.StreamID) > 0 && !bytes.Equal(body, originalBody)) {
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(body, &fields) != nil || fields == nil {
 				return ErrUpstreamProtocol

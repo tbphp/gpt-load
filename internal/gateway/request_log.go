@@ -813,6 +813,7 @@ func upstreamErrorCode(result UpstreamResult, category health.FailureCategory) s
 		switch result.ExecutionError.Code {
 		case "credential_decrypt_failed",
 			"credential_normalization_failed",
+			"credential_metadata_unavailable",
 			"credential_proxy_prepare_failed",
 			"group_proxy_prepare_failed",
 			"server_is_overloaded",

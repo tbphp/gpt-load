@@ -168,6 +168,10 @@ func (probe *credentialProbeExecutor) Probe(
 		)
 	}
 	apiKey, _ := credential.Value("api_key")
+	headers, err := applyControlHeaderRules(group.HeaderRules, apiKey, credential.Metadata())
+	if err != nil {
+		return credentialProbeExecution{}, newCredentialProbeFailure("credential", app_errors.ErrValidation)
+	}
 	proxy, proxyFingerprint, err := validationAttemptProxy(probe.decryptor, group.Proxy, ref)
 	if err != nil {
 		return credentialProbeExecution{}, newCredentialProbeFailure(
@@ -217,7 +221,7 @@ func (probe *credentialProbeExecutor) Probe(
 			ChannelID: string(group.ChannelID),
 			RouteMode: execution.RouteMode(routeMode), ClientProtocol: probeProtocol,
 			Operation: execution.OperationProbe, ClientModel: target.model, UpstreamModel: target.model,
-			Header:            applyControlHeaderRules(group.HeaderRules, apiKey),
+			Header:            headers,
 			ConfiguredHeaders: group.HeaderRules.ConfiguredNames(),
 			TargetConfig:      group.ResolvedTarget.TargetConfig,
 			Timeouts:          executionTimeouts(group.Timeouts),
@@ -241,7 +245,7 @@ func (probe *credentialProbeExecutor) Probe(
 		}
 		latency := max(probe.now().Sub(startedAt), 0)
 		executed := credentialProbeExecution{
-			result: result, detail: credentialProbeErrorDetail(result, apiKey),
+			result: result, detail: credentialProbeErrorDetail(result, credential.SecretValues()...),
 			latency: latency, protocol: probeProtocol,
 		}
 		if credentialProbePassed(result) || index+1 == len(probeProtocols) ||
@@ -256,7 +260,7 @@ func (probe *credentialProbeExecutor) Probe(
 }
 
 // 手动测试只返回执行层的安全错误证据，不返回上游原始响应体或响应头。
-func credentialProbeErrorDetail(result execution.AttemptResult, apiKey string) string {
+func credentialProbeErrorDetail(result execution.AttemptResult, secrets ...string) string {
 	if result.Validate() != nil || result.Error == nil {
 		return ""
 	}
@@ -277,7 +281,7 @@ func credentialProbeErrorDetail(result execution.AttemptResult, apiKey string) s
 		}
 		detail += message
 	}
-	detail = redact.New().String(detail, apiKey)
+	detail = redact.New().String(detail, secrets...)
 	if utf8.RuneCountInString(detail) > execution.MaxErrorSummaryLength {
 		const marker = "...[truncated]"
 		detail = string([]rune(detail)[:execution.MaxErrorSummaryLength-len(marker)]) + marker

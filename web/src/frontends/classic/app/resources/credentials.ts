@@ -1,3 +1,4 @@
+import { readCredentialFields } from '@shared/api-key-credential'
 import { credentialDisplayText } from '@shared/credential-display'
 import {
   keepPreviousData,
@@ -854,13 +855,7 @@ export async function revealCredential(
   )
   assertNoSecretLikeFields(record, ['credential_id', 'credential', 'revealed_at_ms'])
   if (projectSafeInteger(record.credential_id, { minimum: 1 }) !== credentialId) invalidResponse()
-  const credentialRecord = projectRecord(record.credential)
-  const credential: Record<string, string> = {}
-  for (const [key, value] of Object.entries(credentialRecord)) {
-    if (key !== key.trim() || !/^[a-z][a-z0-9_]*$/u.test(key)) invalidResponse()
-    credential[key] = projectString(value)
-  }
-  if (Object.keys(credential).length === 0) invalidResponse()
+  const credential = readCredentialFields(projectRecord(record.credential))
   return {
     credential_id: credentialId,
     credential,

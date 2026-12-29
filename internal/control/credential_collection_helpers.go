@@ -108,16 +108,18 @@ func maskCredential(plaintext string) (string, error) {
 }
 
 func maskCanonicalCredential(canonical json.RawMessage) (string, error) {
-	var values map[string]string
+	var values map[string]json.RawMessage
 	if err := json.Unmarshal(canonical, &values); err != nil || values == nil {
 		return "", fmt.Errorf("credential is invalid: %w", app_errors.ErrInternalServer)
 	}
 	for _, field := range []string{"api_key", "access_key", "client_id", "role_arn"} {
-		if value := strings.TrimSpace(values[field]); value != "" {
+		var value string
+		if json.Unmarshal(values[field], &value) == nil && strings.TrimSpace(value) != "" {
 			return maskCredential(value)
 		}
 	}
-	if raw := strings.TrimSpace(values["service_account_json"]); raw != "" {
+	var raw string
+	if json.Unmarshal(values["service_account_json"], &raw) == nil && strings.TrimSpace(raw) != "" {
 		var serviceAccount struct {
 			ClientEmail string `json:"client_email"`
 		}

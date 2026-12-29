@@ -102,7 +102,7 @@ func (s *Service) DiscoverModels(
 				snapshot: execution.NewCredentialSnapshot(
 					uint(index+1), 1, uint64(index+1), credential.CanonicalJSON(),
 				),
-				apiKey: apiKey,
+				apiKey: apiKey, meta: credential.Metadata(),
 			})
 		}
 	}

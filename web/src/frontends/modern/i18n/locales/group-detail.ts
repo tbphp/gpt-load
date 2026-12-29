@@ -120,6 +120,8 @@ export const zhCN = {
   errorHandling: '错误处理',
   headerName: '请求头名称',
   headerValue: '请求头内容',
+  credentialVariableHint:
+    '在请求头或参数覆盖的字符串值中填写 {variable}，即可引用当前密钥的 meta.account。缺少引用字段时会跳过该密钥。',
   addHeader: '添加请求头',
   removeHeader: '移除此请求头',
   removeHeaders: '删除请求头',
@@ -286,6 +288,8 @@ export const enUS: typeof zhCN = {
   errorHandling: 'Error handling',
   headerName: 'Header name',
   headerValue: 'Header value',
+  credentialVariableHint:
+    'Use {variable} in a request header or parameter override string to read meta.account from the selected key. Keys missing a required field are skipped.',
   addHeader: 'Add header',
   removeHeader: 'Remove this header',
   removeHeaders: 'Remove headers',
@@ -450,6 +454,8 @@ export const jaJP: typeof zhCN = {
   errorHandling: 'エラー処理',
   headerName: 'ヘッダー名',
   headerValue: 'ヘッダー値',
+  credentialVariableHint:
+    'リクエストヘッダーやパラメーターの上書き文字列で {variable} を使うと、選択中のキーの meta.account を参照できます。必要な項目がないキーはスキップされます。',
   addHeader: 'ヘッダーを追加',
   removeHeader: 'このヘッダーを削除',
   removeHeaders: '削除するヘッダー',

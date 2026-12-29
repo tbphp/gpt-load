@@ -403,3 +403,33 @@ func decodeJSONForTest(t *testing.T, body []byte, target any) {
 		t.Fatal(err)
 	}
 }
+
+func TestMetadataExpandsOnlyMatchedSetStrings(t *testing.T) {
+	rules := compileRulesForTest(t, []any{
+		map[string]any{"match": map[string]any{"model": "unrelated"}, "set": map[string]any{"x": "${meta.missing}"}},
+		map[string]any{"set": map[string]any{"labels": []any{map[string]any{"value": "pre-${meta.name}", "enabled": true}}, "${meta.name}": "literal"}},
+	})
+	body := []byte(`{"messages":[{"content":"${meta.name}"}]}`)
+	for _, compiled := range []Rules{rules, rules.Clone(), rules} {
+		if !compiled.UsesMetadata() {
+			t.Fatal("missing cache flag")
+		}
+		for _, name := range []string{`one","injected":123,"test":"`, "two"} {
+			got, applied, err := compiled.ApplyWithMetadata(protocol.OpenAICompletions, execution.OperationChatCompletion, "public", body, 1024, map[string]string{"name": name})
+			if err != nil || !applied {
+				t.Fatal(err)
+			}
+			var parsed map[string]any
+			if err := json.Unmarshal(got, &parsed); err != nil {
+				t.Fatal(err)
+			}
+			label := parsed["labels"].([]any)[0].(map[string]any)
+			if len(label) != 2 || label["value"] != "pre-"+name || label["enabled"] != true || parsed["${meta.name}"] != "literal" || !bytes.Contains(got, body[1:len(body)-1]) {
+				t.Fatal(string(got))
+			}
+		}
+	}
+	if _, err := Compile([]any{map[string]any{"set": map[string]any{"bad": "${meta.bad.name}"}}}); err == nil {
+		t.Fatal("malformed placeholder accepted")
+	}
+}
