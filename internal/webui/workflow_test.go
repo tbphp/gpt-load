@@ -25,7 +25,7 @@ const (
 	dockerLoginActionRef      = "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550"
 	dockerMetadataActionRef   = "docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302"
 	dockerBuildActionRef      = "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc"
-	githubReleaseActionRef    = "softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60"
+	githubReleaseActionRef    = "softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5"
 )
 
 func TestWebCICompositeActionRunsCompleteFrontendGate(t *testing.T) {
