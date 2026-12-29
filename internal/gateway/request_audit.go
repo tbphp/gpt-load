@@ -76,6 +76,7 @@ func (h *Handler) checkRequestAudit(ctx context.Context, snapshot *state.ConfigS
 			return allowIncomplete("content_changed")
 		}
 		if failure := admit(); failure != nil {
+			result.Status, result.Reason = "incomplete", failure.Code
 			return failure
 		}
 		recorder.auditCalled = true

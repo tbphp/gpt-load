@@ -5,16 +5,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
 	"gpt-load/internal/accessquota"
 	"gpt-load/internal/channel"
+	"gpt-load/internal/codexrecovery"
 	"gpt-load/internal/dialect"
 	"gpt-load/internal/platform/config"
 	"gpt-load/internal/pricing"
+	"gpt-load/internal/protocol"
 	"gpt-load/internal/state"
+	"gpt-load/internal/telemetry"
 	"gpt-load/internal/usage"
 )
 
@@ -254,10 +258,13 @@ func TestHandlerChecksAdvisorPriceAfterCostLimitExhausted(t *testing.T) {
 	for _, test := range []struct {
 		name         string
 		advisorPrice int64
+		overridden   bool
 		allowed      bool
 	}{
 		{name: "free advisor", allowed: true},
 		{name: "paid advisor", advisorPrice: 1_000_000},
+		{name: "free advisor added by group override", overridden: true, allowed: true},
+		{name: "paid advisor added by group override", advisorPrice: 1_000_000, overridden: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			forwarder := &scriptedForwarder{results: []UpstreamResult{freeQuotaUpstreamResult()}}
@@ -273,16 +280,31 @@ func TestHandlerChecksAdvisorPriceAfterCostLimitExhausted(t *testing.T) {
 			input := gatewayAccessQuotaCompileInput(handler, exhaustedQuotaRules)
 			input.Groups[0].ChannelID = channel.Anthropic
 			input.Groups[0].Models = []state.ModelConfig{{ID: "claude-haiku-4-5"}, {ID: "claude-sonnet-5-5"}}
+			body := map[string]any{
+				"model": "claude-haiku-4-5", "max_tokens": 16,
+				"messages": []any{map[string]any{"role": "user", "content": "ping"}},
+			}
+			tools := []any{map[string]any{"type": "advisor_20260301", "name": "advisor", "model": "claude-sonnet-5-5"}}
+			if test.overridden {
+				input.Groups[0].Settings = config.Settings{state.SettingParameterOverrides: []any{
+					map[string]any{"set": map[string]any{"tools": tools}},
+				}}
+			} else {
+				body["tools"] = tools
+			}
 			if _, err := manager.Publish(input); err != nil {
 				t.Fatal(err)
 			}
+			encoded, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-			response := sendQuotaRequest(engine, "/v1/messages",
-				`{"model":"claude-haiku-4-5","max_tokens":16,"messages":[{"role":"user","content":"ping"}],`+
-					`"tools":[{"type":"advisor_20260301","name":"advisor","model":"claude-sonnet-5-5"}]}`)
+			response := sendQuotaRequest(engine, "/v1/messages", string(encoded))
 
 			if test.allowed {
-				if response.Code != http.StatusOK || len(forwarder.inputs) != 1 {
+				if response.Code != http.StatusOK || len(forwarder.inputs) != 1 ||
+					!strings.Contains(string(forwarder.inputs[0].Request.Body), "claude-sonnet-5-5") {
 					t.Fatalf("free advisor response/attempts = %d/%d; body=%s",
 						response.Code, len(forwarder.inputs), response.Body.String())
 				}
@@ -296,9 +318,48 @@ func TestHandlerChecksAdvisorPriceAfterCostLimitExhausted(t *testing.T) {
 	}
 }
 
+func TestHandlerChecksOverriddenAdvisorAfterRejectedHistoryRemoved(t *testing.T) {
+	forwarder := &scriptedForwarder{results: []UpstreamResult{freeQuotaUpstreamResult()}}
+	engine, handler, manager, _ := newRequestLogHandlerTestRuntime(
+		t, forwarder, &recordingAccessKeyRPMLimiter{}, &recordingRequestLogSink{}, "sk-first",
+	)
+	handler.dialects = dialect.NewSet(dialect.NewOpenAIResponses())
+	exhaustAccessQuota(t, handler)
+	setGatewayPriceRules(t, handler,
+		gatewayPriceRule(channel.OpenAI, "gpt-4o", 0),
+		gatewayPriceRule(channel.OpenAI, "paid-advisor", 1_000_000),
+	)
+	input := gatewayAccessQuotaCompileInput(handler, exhaustedQuotaRules)
+	input.Groups[0].Settings = config.Settings{state.SettingParameterOverrides: []any{
+		map[string]any{"set": map[string]any{"tools": []any{
+			map[string]any{"type": "advisor_20260301", "name": "advisor", "model": "paid-advisor"},
+		}}},
+	}}
+	if _, err := manager.Publish(input); err != nil {
+		t.Fatal(err)
+	}
+	// 该会话的历史密文曾被上游拒绝，外发前会清理并重建请求体，不能因此漏掉覆盖加入的 advisor。
+	session := handler.invalidLineageKey(1, protocol.OpenAIResponses, dialect.RequestMetadata{PromptCacheKey: "session"})
+	handler.invalidLineage.Mark(
+		codexrecovery.InvalidLineageKey(1, 1, session),
+		[]string{codexrecovery.EncryptedContentDigest("rejected")},
+		handler.invalidLineageNow(),
+	)
+
+	response := sendQuotaRequest(engine, "/v1/responses", `{"model":"gpt-4o","prompt_cache_key":"session","input":[`+
+		`{"type":"reasoning","summary":[],"encrypted_content":"rejected"},{"type":"message","role":"user","content":"hi"}]}`)
+
+	assertAccessQuotaRejection(t, response)
+	if len(forwarder.inputs) != 0 {
+		t.Fatalf("paid advisor reached upstream %d times", len(forwarder.inputs))
+	}
+}
+
 func TestRequestAuditCallStaysBlockedAfterCostLimitExhausted(t *testing.T) {
 	forwarder := &scriptedForwarder{results: []UpstreamResult{auditReply(auditPass), auditReply(`{"choices":[]}`)}}
 	handler, engine := auditEngine(t, forwarder)
+	sink := &recordingRequestLogSink{}
+	handler.requestLogSink = sink
 	setGatewayPriceRules(t, handler, gatewayPriceRule(channel.OpenAI, "gpt-4o", 0))
 	exhaustAccessQuota(t, handler)
 
@@ -308,6 +369,11 @@ func TestRequestAuditCallStaysBlockedAfterCostLimitExhausted(t *testing.T) {
 	assertAccessQuotaRejection(t, response)
 	if len(forwarder.inputs) != 0 {
 		t.Fatalf("exhausted audit reached upstream %d times", len(forwarder.inputs))
+	}
+	// 审查没有执行，日志不能显示为通过。
+	audit := sink.snapshot()[0].RequestAudit
+	if audit == nil || audit.Status != "incomplete" || audit.Reason != reasonAccessKeyCostLimitExceeded.Code {
+		t.Fatalf("exhausted audit log = %+v", audit)
 	}
 }
 
@@ -346,5 +412,97 @@ func TestWebsocketAllowsOnlyExplicitlyFreeModelAfterCostLimitExhausted(t *testin
 	if event := send(); event.Error.Code != reasonAccessKeyCostLimitExceeded.Code ||
 		event.Error.Type != "usage_limit_reached" || len(event.Data.BlockingRules) != 1 {
 		t.Fatalf("paid turn = %+v", event)
+	}
+}
+
+// repricingTableProvider 从第 paidFrom 次读取起返回收费价格表，模拟请求处理途中改价。
+type repricingTableProvider struct {
+	mu         sync.Mutex
+	free, paid *pricing.Table
+	paidFrom   int
+	loads      int
+}
+
+func (provider *repricingTableProvider) Load() *pricing.Table {
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	provider.loads++
+	if provider.loads >= provider.paidFrom {
+		return provider.paid
+	}
+	return provider.free
+}
+
+func (provider *repricingTableProvider) repriced() bool {
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	return provider.loads >= provider.paidFrom
+}
+
+func TestFreeRequestIsBilledAtAdmittedPriceAfterCostLimitExhausted(t *testing.T) {
+	priceTable := func(nanoUSD int64) *pricing.Table {
+		t.Helper()
+		table, err := pricing.NewTable([]pricing.Rule{gatewayPriceRule(channel.OpenAI, "upstream", nanoUSD)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return table
+	}
+	free, paid := priceTable(0), priceTable(1_000_000)
+	for _, test := range []struct {
+		name string
+		send func(*testing.T, *repricingTableProvider) telemetry.RequestEvent
+	}{
+		{name: "http", send: func(t *testing.T, prices *repricingTableProvider) telemetry.RequestEvent {
+			sink := &recordingRequestLogSink{}
+			forwarder := &scriptedForwarder{results: []UpstreamResult{freeQuotaUpstreamResult()}}
+			engine, handler, manager, _ := newRequestLogHandlerTestRuntime(
+				t, forwarder, &recordingAccessKeyRPMLimiter{}, sink, "sk-first",
+			)
+			exhaustAccessQuota(t, handler)
+			handler.priceTables = prices
+			input := gatewayAccessQuotaCompileInput(handler, exhaustedQuotaRules)
+			input.Groups[0].Models = []state.ModelConfig{{ID: "upstream", Alias: "public"}}
+			if _, err := manager.Publish(input); err != nil {
+				t.Fatal(err)
+			}
+			sendQuotaRequest(engine, "/v1/chat/completions", `{"model":"public"}`)
+			return sink.snapshot()[0]
+		}},
+		{name: "websocket", send: func(t *testing.T, prices *repricingTableProvider) telemetry.RequestEvent {
+			upstream := websocketSettingsUpstream(t, false)
+			handler, engine, _ := websocketTestHandler(t, upstream.URL+"/v1", channel.OpenAI)
+			sink := &recordingRequestLogSink{}
+			handler.requestLogSink = sink
+			exhaustAccessQuota(t, handler)
+			handler.priceTables = prices
+			server := httptest.NewServer(engine)
+			t.Cleanup(server.Close)
+			conn := dialGatewayWebsocket(t, server.URL)
+			if err := conn.WriteJSON(map[string]any{"type": "response.create", "model": "public", "input": "test"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := conn.ReadMessage(); err != nil {
+				t.Fatal(err)
+			}
+			return waitWebsocketLogs(t, sink, 1)[0]
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// 让改价依次落在每次读取价格表的位置，直到整个请求都没有遇到改价。
+			for paidFrom := 1; ; paidFrom++ {
+				prices := &repricingTableProvider{free: free, paid: paid, paidFrom: paidFrom}
+				event := test.send(t, prices)
+				if cost := event.Usage.Pricing.EstimatedCostNanoUSD; cost != 0 {
+					t.Fatalf("price change at load %d billed %d nano USD without quota", paidFrom, cost)
+				}
+				if !prices.repriced() {
+					if event.Status != telemetry.RequestStatusSuccess {
+						t.Fatalf("free request status = %q, want success", event.Status)
+					}
+					return
+				}
+			}
+		})
 	}
 }

@@ -563,6 +563,8 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			s.cancel()
 			return
 		}
+		// 免费判定和计费共用同一份价格，避免中途改价后放行的请求按新价格记账。
+		attemptPricing := h.freezeAttemptPricing(selection, effective.metadata, true, key.PriceMultiplier)
 		if !admission.admitted && h.accessQuota != nil {
 			var decision accessquota.Decision
 			var current bool
@@ -575,7 +577,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 				admission.admitted = true
 			} else {
 				admission.blocked = &decision
-				if !h.freezeAttemptPricing(selection, effective.metadata, true, key.PriceMultiplier).free(effective.metadata.AdvisorModels) {
+				if !attemptPricing.free(effective.metadata.AdvisorModels) {
 					reject(reasonAccessKeyCostLimitExceeded)
 					return
 				}
@@ -593,7 +595,7 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		recorder.setUsageApplicable(effective.metadata.ObserveUsage)
 		recorder.setPricingMode(effective.metadata.PricingMode)
 		recorder.setUsageDiagnostics(effective.metadata.UsageDiagnostics)
-		recorder.freezeNextAttemptPricing(h.freezeAttemptPricing(selection, effective.metadata, true, key.PriceMultiplier))
+		recorder.freezeNextAttemptPricing(attemptPricing)
 		if sequence == 1 {
 			kind := affinity.kind
 			if requiredRef != nil {

@@ -1069,6 +1069,7 @@ func (handler *Handler) executeAttempts(
 				PricingMode:      metadata.PricingMode,
 				UsageDiagnostics: metadata.UsageDiagnostics,
 				Reasoning:        metadata.Reasoning,
+				AdvisorModels:    metadata.AdvisorModels,
 			}
 			prepared.observationsAvailable = true
 		}
@@ -1086,6 +1087,7 @@ func (handler *Handler) executeAttempts(
 				PricingMode:      metadata.PricingMode,
 				UsageDiagnostics: metadata.UsageDiagnostics,
 				Reasoning:        metadata.Reasoning,
+				AdvisorModels:    metadata.AdvisorModels,
 			}
 			prepared.observationsAvailable = true
 		}
@@ -1383,6 +1385,10 @@ func (handler *Handler) executeAttempts(
 			}
 			continue
 		}
+		// 免费判定和计费共用同一份价格，避免中途改价后放行的请求按新价格记账。
+		attemptPricing := handler.freezeAttemptPricing(
+			selection, attemptObservations, attemptObservationsAvailable, recorder.accessKeyMultiplier,
+		)
 		if quotaAdmission != nil && !quotaAdmission.admitted && handler.accessQuota != nil {
 			var ticket accessquota.Ticket
 			var decision accessquota.Decision
@@ -1408,10 +1414,8 @@ func (handler *Handler) executeAttempts(
 				quotaAdmission.admitted = true
 			} else {
 				quotaAdmission.blocked = &decision
-				// 分组参数覆盖可能改变计价模式，按实际尝试再核对一次。
-				if !handler.freezeAttemptPricing(
-					selection, attemptObservations, attemptObservationsAvailable, recorder.accessKeyMultiplier,
-				).free(originalMetadata.AdvisorModels) {
+				// 分组参数覆盖可能改变计价模式或 advisor，按实际外发的请求再核对一次。
+				if !attemptPricing.free(attemptObservations.AdvisorModels) {
 					handler.completeAccessQuotaReason(ginContext, recorder, decision)
 					return
 				}
@@ -1504,14 +1508,7 @@ func (handler *Handler) executeAttempts(
 			if recorder.autoDecision != nil {
 				input.OnFirstOutput = recorder.recordFirstOutput
 			}
-			recorder.freezeNextAttemptPricing(
-				handler.freezeAttemptPricing(
-					selection,
-					attemptObservations,
-					attemptObservationsAvailable,
-					recorder.accessKeyMultiplier,
-				),
-			)
+			recorder.freezeNextAttemptPricing(attemptPricing)
 		}
 		attemptStarted := recorder.beforeForward()
 		var result UpstreamResult
