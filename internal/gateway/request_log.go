@@ -675,6 +675,27 @@ func quoteFrozenAttempt(
 	return observation
 }
 
+// free 报告本次尝试是否明确免费：倍率为 0，或执行模型与 advisor 模型都明确设为 0 价。
+func (frozen frozenAttemptPricing) free(advisorModels []string) bool {
+	if frozen.priceMultipliers.Group == 0 || frozen.priceMultipliers.AccessKey == 0 {
+		return true
+	}
+	if !frozen.table.FreeForMode(
+		pricing.Identity{ChannelID: frozen.channelID, ModelID: frozen.upstreamModel}, frozen.pricingMode,
+	) {
+		return false
+	}
+	for _, model := range advisorModels {
+		// advisor 子推理按同一渠道的标准价计费。
+		if !frozen.table.FreeForMode(
+			pricing.Identity{ChannelID: frozen.channelID, ModelID: model}, pricing.ModeStandard,
+		) {
+			return false
+		}
+	}
+	return true
+}
+
 func effectivePricingMode(requestedMode pricing.Mode) pricing.Mode {
 	if requestedMode.Valid() {
 		return requestedMode

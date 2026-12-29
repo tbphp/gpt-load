@@ -158,6 +158,20 @@ func (handler *Handler) freezeAttemptPricing(
 	return frozen
 }
 
+// freeTargetFilter 只留下明确免费的目标，供额度已用尽的访问密钥继续调用。
+func (handler *Handler) freeTargetFilter(
+	snapshot *state.ConfigSnapshot,
+	accessKey state.AccessKeyView,
+	metadata dialect.RequestMetadata,
+) func(state.RouteTarget) bool {
+	return func(target state.RouteTarget) bool {
+		return handler.freezeAttemptPricing(scheduler.Selection{
+			GroupID: target.GroupID, ChannelID: target.ResolvedTarget.ChannelID,
+			UpstreamModelID: &target.UpstreamModelID, Group: snapshot.Groups[target.GroupID],
+		}, metadata, true, accessKey.PriceMultiplier).free(metadata.AdvisorModels)
+	}
+}
+
 func NewHandler(
 	manager *state.Manager,
 	registry *state.CredentialRegistry,
@@ -272,6 +286,8 @@ type requestAccessQuotaAdmission struct {
 	snapshot    *state.ConfigSnapshot
 	ticket      accessquota.Ticket
 	admitted    bool
+	// blocked 是额度用尽的结果；此时只放行明确免费的尝试，不取得 Ticket，也不记账。
+	blocked *accessquota.Decision
 }
 
 func (handler *Handler) applyDecisionEffect(
@@ -548,8 +564,12 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 			}
 		}
 		if !quotaDecision.Allowed {
-			handler.completeAccessQuotaReason(ginContext, recorder, quotaDecision)
-			return
+			if selectedRoute.Kind != endpointForward {
+				handler.completeAccessQuotaReason(ginContext, recorder, quotaDecision)
+				return
+			}
+			// 是否免费要选定候选后才能确定，先记下结果。
+			quotaAdmission.blocked = &quotaDecision
 		}
 	}
 	limitDecision := handler.limiter.Allow(accessKey.ID, accessKey.RPMLimit)
@@ -685,7 +705,7 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 			return handler.admitAutoQuota(snapshot, quotaAdmission)
 		}, autoQuery)
 		if failure != nil {
-			handler.completeReason(ginContext, recorder, *failure)
+			handler.completeAdmissionReason(ginContext, recorder, quotaAdmission, *failure)
 			return
 		}
 		if ctx.Err() != nil {
@@ -701,6 +721,9 @@ func (handler *Handler) Handle(ginContext *gin.Context) {
 		ExternalModel:            metadata.Model,
 		AdvisorModels:            metadata.AdvisorModels,
 		AccessKey:                accessKey,
+	}
+	if quotaAdmission != nil && quotaAdmission.blocked != nil {
+		query.TargetFilter = handler.freeTargetFilter(snapshot, accessKey, metadata)
 	}
 	candidateGroupIDs := scheduler.CandidateGroupIDsForQuery(snapshot, query)
 	capturedRefs := handler.registry.CaptureActiveCredentialRefs(candidateGroupIDs)
@@ -1379,18 +1402,25 @@ func (handler *Handler) executeAttempts(
 					return
 				}
 			}
-			if !decision.Allowed {
-				handler.completeAccessQuotaReason(ginContext, recorder, decision)
-				return
+			if decision.Allowed {
+				quotaAdmission.ticket = ticket
+				quotaAdmission.admitted = true
+			} else {
+				quotaAdmission.blocked = &decision
+				// 分组参数覆盖可能改变计价模式，按实际尝试再核对一次。
+				if !handler.freezeAttemptPricing(
+					selection, attemptObservations, attemptObservationsAvailable, recorder.accessKeyMultiplier,
+				).free(originalMetadata.AdvisorModels) {
+					handler.completeAccessQuotaReason(ginContext, recorder, decision)
+					return
+				}
 			}
-			quotaAdmission.ticket = ticket
-			quotaAdmission.admitted = true
 		}
 
 		// 取消已有响应不创建内容，不能启动新的审查调用或被审查组满额阻止。
 		if operation != execution.OperationResponsesCancel {
 			if failure := handler.checkRequestAudit(ginContext.Request.Context(), snapshot, snapshot.AccessKeysByID[recorder.accessKeyID], prepared.request.Body, recorder, func() *reason { return handler.admitAutoQuota(snapshot, quotaAdmission) }); failure != nil {
-				handler.completeReason(ginContext, recorder, *failure)
+				handler.completeAdmissionReason(ginContext, recorder, quotaAdmission, *failure)
 				return
 			}
 		}
@@ -1897,6 +1927,10 @@ func (handler *Handler) executeAttempts(
 	if until, limited := iterator.CooldownUntil(); limited {
 		setCooldownRetryAfter(ginContext, until, handler.now())
 		handler.completeReason(ginContext, recorder, reasonUpstreamRateLimited)
+		return
+	}
+	if quotaAdmission != nil && quotaAdmission.blocked != nil {
+		handler.completeAccessQuotaReason(ginContext, recorder, *quotaAdmission.blocked)
 		return
 	}
 	handler.completeReason(ginContext, recorder, reasonNoCandidate)

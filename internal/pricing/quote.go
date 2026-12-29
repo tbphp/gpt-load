@@ -255,6 +255,35 @@ func (table *Table) addAdvisorLines(lines *quoteLines, channelID string, calls [
 	return true
 }
 
+// FreeForMode 报告模型在该计价模式下是否明确免费：可能命中的每一档都把输入、输出价设为 0，
+// 且没有收费的缓存价。缓存价留空不算收费，未配置价格的模型不算免费。
+func (table *Table) FreeForMode(identity Identity, mode Mode) bool {
+	rule, ok := table.Lookup(identity)
+	if !ok {
+		return false
+	}
+	// 与报价一致：标准上下文档位优先于计价模式，模式没有单独价格时沿用标准价。
+	schedule := Schedule{Prices: rule.Prices}
+	if modeSchedule, exists := rule.ModeSchedules[mode]; exists {
+		schedule = modeSchedule
+	}
+	if !freePrices(schedule.Prices) {
+		return false
+	}
+	for _, tier := range slices.Concat(rule.ContextTiers, schedule.ContextTiers) {
+		if !freePrices(tier.Prices) {
+			return false
+		}
+	}
+	return true
+}
+
+func freePrices(prices Prices) bool {
+	return prices.Input.Set && prices.Output.Set &&
+		prices.Input.NanoUSDPerMillion == 0 && prices.Output.NanoUSDPerMillion == 0 &&
+		prices.CacheRead.NanoUSDPerMillion == 0 && prices.CacheWrite.NanoUSDPerMillion == 0
+}
+
 func selectSchedulePrices(
 	base Prices,
 	tiers []ContextTier,

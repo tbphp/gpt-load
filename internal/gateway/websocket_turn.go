@@ -141,7 +141,14 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 		})
 	}
 	defer finish()
-	reject := func(value reason) { recorder.completeReason(value); s.emitReason(turn.lane, value) }
+	reject := func(value reason) {
+		recorder.completeReason(value)
+		if value.Code == reasonAccessKeyCostLimitExceeded.Code && admission.blocked != nil {
+			s.emitAccessQuotaReason(turn.lane, *admission.blocked)
+			return
+		}
+		s.emitReason(turn.lane, value)
+	}
 	if s.ctx.Err() != nil {
 		recorder.completeCanceled(s.ctx, 0, -1)
 		return
@@ -181,9 +188,8 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 			return
 		}
 		if !decision.Allowed {
-			recorder.completeReason(reasonAccessKeyCostLimitExceeded)
-			s.emitAccessQuotaReason(turn.lane, decision)
-			return
+			// 与 HTTP 一致：选定候选后只放行明确免费的尝试。
+			admission.blocked = &decision
 		}
 	}
 	if !h.limiter.Allow(key.ID, key.RPMLimit).Allowed {
@@ -289,6 +295,9 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 	}
 	query := scheduler.Query{ClientProtocol: protocol.OpenAIResponses, Operation: execution.OperationResponsesCreate, RouteRequirement: execution.RouteRequirementNative, ResponsesStorePreference: original.metadata.ResponsesStorePreference, ExternalModel: original.metadata.Model, AccessKey: key, AllowedCredentialIDs: make(map[uint]struct{}), AllowedCredentialRefs: make(map[uint]state.CredentialRef)}
 	query.ResponsesWebsocket = &original.required
+	if admission.blocked != nil {
+		query.TargetFilter = h.freeTargetFilter(snapshot, key, original.metadata)
+	}
 	groups := scheduler.CandidateGroupIDsForQuery(snapshot, query)
 	for _, ref := range h.registry.CaptureActiveCredentialRefs(groups) {
 		group := snapshot.Groups[ref.GroupID]
@@ -300,7 +309,9 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 	}
 	if len(query.AllowedCredentialIDs) == 0 {
 		value := reasonNoCandidate
-		if binding == nil {
+		if admission.blocked != nil {
+			value = reasonAccessKeyCostLimitExceeded
+		} else if binding == nil {
 			// 只有存在匹配模型和访问范围的候选，却缺少所需 WS 能力时才报能力错误。
 			capabilityQuery := query
 			capabilityQuery.ResponsesWebsocket = nil
@@ -415,6 +426,10 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 				if until, limited := iterator.CooldownUntil(); limited {
 					recorder.completeReason(reasonUpstreamRateLimited)
 					s.emitReasonUntil(turn.lane, reasonUpstreamRateLimited, until)
+					return
+				}
+				if admission.blocked != nil {
+					reject(reasonAccessKeyCostLimitExceeded)
 					return
 				}
 				reject(reasonNoCandidate)
@@ -544,12 +559,15 @@ func (s *websocketConnection) executeTurn(turn websocketTurn) {
 				reject(reasonConfigurationChanged)
 				return
 			}
-			if !decision.Allowed {
-				recorder.completeReason(reasonAccessKeyCostLimitExceeded)
-				s.emitAccessQuotaReason(turn.lane, decision)
-				return
+			if decision.Allowed {
+				admission.admitted = true
+			} else {
+				admission.blocked = &decision
+				if !h.freezeAttemptPricing(selection, effective.metadata, true, key.PriceMultiplier).free(effective.metadata.AdvisorModels) {
+					reject(reasonAccessKeyCostLimitExceeded)
+					return
+				}
 			}
-			admission.admitted = true
 		}
 		if failure := h.checkRequestAudit(requestCtx, snapshot, key, payload, recorder, func() *reason { return h.admitAutoQuota(snapshot, &admission) }); failure != nil {
 			reject(*failure)

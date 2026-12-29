@@ -132,6 +132,20 @@ func (handler *Handler) completeAccessQuotaReason(
 	}
 }
 
+// completeAdmissionReason 让额度用尽的拒绝始终带上限额与恢复时间，其他原因照常返回。
+func (handler *Handler) completeAdmissionReason(
+	context *gin.Context,
+	recorder *requestRecorder,
+	admission *requestAccessQuotaAdmission,
+	value reason,
+) {
+	if value.Code == reasonAccessKeyCostLimitExceeded.Code && admission != nil && admission.blocked != nil {
+		handler.completeAccessQuotaReason(context, recorder, *admission.blocked)
+		return
+	}
+	handler.completeReason(context, recorder, value)
+}
+
 func accessKeyCostLimitResponse(decision accessquota.Decision) accessKeyCostLimitErrorBody {
 	blocking := make([]accessKeyCostLimitRuleError, 0, len(decision.BlockingRules))
 	for _, rule := range decision.BlockingRules {

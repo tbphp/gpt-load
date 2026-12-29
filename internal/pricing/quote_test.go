@@ -354,3 +354,67 @@ func TestQuoteWithReceiptPreservesUnpricedPositiveComponents(t *testing.T) {
 		t.Fatalf("unpriced output receipt line = %#v", output)
 	}
 }
+
+func TestFreeForModeRequiresExplicitZeroPrices(t *testing.T) {
+	identity := Identity{ChannelID: "openai", ModelID: "free"}
+	free := Prices{Input: fixedPrice(0), Output: fixedPrice(0)}
+	paid := Prices{Input: fixedPrice(1), Output: fixedPrice(1)}
+	tier := func(prices Prices) []ContextTier {
+		return []ContextTier{{InputThresholdTokens: 200_000, Prices: prices}}
+	}
+	fast := func(prices Prices) map[Mode]Schedule {
+		return map[Mode]Schedule{ModeFast: {Prices: prices}}
+	}
+	for _, test := range []struct {
+		name string
+		rule Rule
+		mode Mode
+		want bool
+	}{
+		{name: "zero input and output", rule: Rule{Prices: free}, want: true},
+		{name: "zero cache prices", rule: Rule{Prices: Prices{
+			Input: fixedPrice(0), Output: fixedPrice(0), CacheRead: fixedPrice(0), CacheWrite: fixedPrice(0),
+		}}, want: true},
+		{name: "no price set", rule: Rule{}},
+		{name: "output price not set", rule: Rule{Prices: Prices{Input: fixedPrice(0)}}},
+		{name: "paid input", rule: Rule{Prices: Prices{Input: fixedPrice(1), Output: fixedPrice(0)}}},
+		{name: "paid output", rule: Rule{Prices: Prices{Input: fixedPrice(0), Output: fixedPrice(1)}}},
+		{name: "paid cache read", rule: Rule{Prices: Prices{
+			Input: fixedPrice(0), Output: fixedPrice(0), CacheRead: fixedPrice(1),
+		}}},
+		{name: "paid cache write", rule: Rule{Prices: Prices{
+			Input: fixedPrice(0), Output: fixedPrice(0), CacheWrite: fixedPrice(1),
+		}}},
+		{name: "free context tier", rule: Rule{Prices: free, ContextTiers: tier(free)}, want: true},
+		{name: "paid context tier", rule: Rule{Prices: free, ContextTiers: tier(paid)}},
+		{name: "context tier without output price", rule: Rule{
+			Prices: free, ContextTiers: tier(Prices{Input: fixedPrice(0)}),
+		}},
+		{name: "paid fast mode not requested", rule: Rule{Prices: free, ModeSchedules: fast(paid)}, want: true},
+		{name: "paid fast mode requested", rule: Rule{Prices: free, ModeSchedules: fast(paid)}, mode: ModeFast},
+		{name: "free fast mode over paid base", rule: Rule{Prices: paid, ModeSchedules: fast(free)}, mode: ModeFast, want: true},
+		// 命中标准上下文档位时不看计价模式，因此免费的快速模式也要检查该档位。
+		{name: "paid context tier in free fast mode", rule: Rule{
+			Prices: free, ContextTiers: tier(paid), ModeSchedules: fast(free),
+		}, mode: ModeFast},
+		{name: "paid context tier inside requested mode", rule: Rule{Prices: free, ModeSchedules: map[Mode]Schedule{
+			ModeUltrafast: {Prices: free, ContextTiers: tier(paid)},
+		}}, mode: ModeUltrafast},
+		{name: "mode without schedule uses base prices", rule: Rule{Prices: free}, mode: ModeUltrafast, want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.rule.Identity = identity
+			if got := mustTable(t, test.rule).FreeForMode(identity, test.mode); got != test.want {
+				t.Fatalf("FreeForMode() = %v, want %v", got, test.want)
+			}
+		})
+	}
+
+	if mustTable(t).FreeForMode(identity, ModeStandard) {
+		t.Fatal("model without a price rule must not be free")
+	}
+	var missing *Table
+	if missing.FreeForMode(identity, ModeStandard) {
+		t.Fatal("missing price table must not make a model free")
+	}
+}

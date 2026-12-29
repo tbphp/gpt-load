@@ -89,6 +89,9 @@ func TestAutoModelDecisionCostSettlesWhenAnswerFails(t *testing.T) {
 		if response.Code != want {
 			t.Fatalf("status=%d want=%d body=%s", response.Code, want, response.Body)
 		}
+		if want == 429 && !strings.Contains(response.Body.String(), `"blocking_rules":[{"id":1,`) {
+			t.Fatalf("quota rejection lost its rule details: %s", response.Body)
+		}
 	}
 	if calls != 1 {
 		t.Fatalf("quota admission happened after decision: calls=%d", calls)
