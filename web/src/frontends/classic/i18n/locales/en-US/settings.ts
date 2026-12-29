@@ -137,7 +137,8 @@ export default {
       affinity_capacityError: 'Enter a whole number between 1 and 1,000,000.',
       affinity_prompt_prefix_bytes: 'Prompt prefix bytes',
       affinity_prompt_prefix_bytesEffective: '{value} bytes',
-      affinity_prompt_prefix_bytesError: 'Enter a whole number between 1 and 1,048,576.',
+      affinity_prompt_prefix_bytesError: 'Enter a whole number between 4,096 and 65,536.',
+      bytes: 'bytes',
       entries: 'entries',
     },
     headers: {

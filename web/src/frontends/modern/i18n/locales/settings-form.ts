@@ -27,6 +27,7 @@ export const zhCN = {
   seconds: '秒',
   times: '次',
   entries: '条',
+  bytes: '字节',
   days: '天',
   sections: {
     redaction: '请求脱敏',
@@ -95,7 +96,7 @@ export const zhCN = {
     affinity_ttl: '亲和记录的默认保留时长。',
     affinity_capacity: '最多保留的亲和记录数，范围为 1–1,000,000。',
     affinity_prompt_prefix_bytes:
-      '首条 system 与 user 消息分别参与亲和哈希的字节上限，范围为 1–1,048,576（默认 4096）。',
+      '按首条系统消息和首条用户消息的开头识别会话。每条消息的字节上限为 4,096–65,536，默认 4,096。',
     responses_websocket_enabled: '关闭会断开受影响的 WebSocket 连接并中断生成，HTTP/SSE 不受影响。',
     empty_response_retry:
       '仅流式对话生效。上游正常结束却没有任何产出时换下一个候选重试，不冷却也不拉黑凭据；预热与会话续接请求不参与判定。',
@@ -212,6 +213,7 @@ export const enUS = {
   seconds: 'sec',
   times: 'times',
   entries: 'entries',
+  bytes: 'bytes',
   days: 'days',
   sections: {
     redaction: 'Request redaction',
@@ -284,7 +286,7 @@ export const enUS = {
     affinity_ttl: 'Default lifetime of affinity records.',
     affinity_capacity: 'Maximum affinity records, from 1 to 1,000,000.',
     affinity_prompt_prefix_bytes:
-      'Per-role byte limit for initial system and user messages hashed into affinity keys, from 1 to 1,048,576 (default 4096).',
+      'How many bytes to use from the start of the first system and user messages to identify a session. The limit is 4,096–65,536 bytes per message and defaults to 4,096.',
     responses_websocket_enabled:
       'Disabling disconnects affected WebSocket sessions and interrupts generation. HTTP/SSE is unaffected.',
     empty_response_retry:
@@ -407,6 +409,7 @@ export const jaJP = {
   seconds: '秒',
   times: '回',
   entries: '件',
+  bytes: 'バイト',
   days: '日',
   sections: {
     redaction: 'リクエストのマスキング',
@@ -478,7 +481,7 @@ export const jaJP = {
     affinity_ttl: '親和性レコードの既定保持時間。',
     affinity_capacity: '親和性レコードの上限。1～1,000,000 件。',
     affinity_prompt_prefix_bytes:
-      '親和性ハッシュに含める先頭 system/user メッセージのバイト上限。1～1,048,576（既定 4096）。',
+      '最初のシステムメッセージとユーザーメッセージの先頭部分でセッションを識別します。各メッセージの上限は 4,096～65,536 バイトで、既定値は 4,096 バイトです。',
     responses_websocket_enabled:
       '無効にすると対象の WebSocket 接続を切断し生成を中断します。HTTP/SSE には影響しません。',
     empty_response_retry:

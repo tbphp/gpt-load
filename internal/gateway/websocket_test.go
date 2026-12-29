@@ -432,7 +432,7 @@ func TestWebsocketTerminalEvidence(t *testing.T) {
 
 func TestWebsocketPreparationPreservesExplicitControls(t *testing.T) {
 	body := []byte(`{"type":"response.create","model":"public","input":"warm","stream":true,"generate":false,"store":true,"previous_response_id":"resp_parent"}`)
-	original, err := inspectWebsocketRequest(body)
+	original, err := inspectWebsocketRequest(body, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestWebsocketPreparationPreservesExplicitControls(t *testing.T) {
 
 func TestWebsocketArrayOverrideUsesPayloadLimit(t *testing.T) {
 	body := []byte(`{"type":"response.create","model":"public","input":[` + strings.Repeat(`{},`, 63) + `{}],"store":false}`)
-	original, err := inspectWebsocketRequest(body)
+	original, err := inspectWebsocketRequest(body, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +502,7 @@ func TestWebsocketArrayOverrideUsesPayloadLimit(t *testing.T) {
 
 func TestWebsocketControlMutationRejectsAutomaticOverrides(t *testing.T) {
 	body := []byte(`{"type":"response.create","model":"auto","stream_id":"lane","input":"warm","generate":false}`)
-	original, err := inspectWebsocketRequest(body)
+	original, err := inspectWebsocketRequest(body, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestWebsocketControlMutationRejectsAutomaticOverrides(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			effective, err := inspectWebsocketRequest(effectiveBody)
+			effective, err := inspectWebsocketRequest(effectiveBody, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -535,11 +535,11 @@ func TestWebsocketControlMutationRejectsAutomaticOverrides(t *testing.T) {
 			}
 		})
 	}
-	withoutGenerate, err := inspectWebsocketRequest([]byte(`{"type":"response.create","model":"auto","input":"task"}`))
+	withoutGenerate, err := inspectWebsocketRequest([]byte(`{"type":"response.create","model":"auto","input":"task"}`), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	withGenerate, err := inspectWebsocketRequest([]byte(`{"type":"response.create","model":"auto","input":"task","generate":false}`))
+	withGenerate, err := inspectWebsocketRequest([]byte(`{"type":"response.create","model":"auto","input":"task","generate":false}`), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +563,7 @@ func TestWebsocketStreamFieldValidation(t *testing.T) {
 		{"case collision", `,"stream":true,"Stream":false`, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request, err := inspectWebsocketRequest([]byte(`{"type":"response.create","model":"public","input":[]` + test.field + `}`))
+			request, err := inspectWebsocketRequest([]byte(`{"type":"response.create","model":"public","input":[]`+test.field+`}`), 0)
 			if (err == nil) != test.valid {
 				t.Fatalf("valid=%t err=%v", test.valid, err)
 			}
@@ -1151,6 +1151,30 @@ func TestWebsocketFirstEventTimeoutClosesSession(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("first-event deadline did not stop upstream")
 	}
+}
+
+func TestWebsocketConfiguredPromptPrefixAcrossConnections(t *testing.T) {
+	upstream := websocketSettingsUpstream(t, false)
+	h, engine, _ := websocketTestHandler(t, upstream.URL, channel.OpenAI)
+	h.manager.Current().Settings.AffinityPromptPrefixBytes = 8 << 10
+	sink := &recordingRequestLogSink{}
+	h.requestLogSink = sink
+	server := httptest.NewServer(engine)
+	defer server.Close()
+
+	prefix := strings.Repeat("x", 4300)
+	for i, task := range []string{"alpha", "beta", "alpha"} {
+		conn := dialGatewayWebsocket(t, server.URL)
+		if err := conn.WriteJSON(map[string]any{"type": "response.create", "model": "public", "input": prefix + task}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := conn.ReadMessage(); err != nil {
+			t.Fatal(err)
+		}
+		waitWebsocketLogs(t, sink, i+1)
+		conn.Close()
+	}
+	assertAffinityHits(t, sink.snapshot(), []bool{false, false, true})
 }
 
 func TestWebsocketCacheAffinityAndConnectionBindingKinds(t *testing.T) {

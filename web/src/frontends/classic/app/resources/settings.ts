@@ -1,3 +1,4 @@
+import { affinityPromptPrefixRange } from '@shared/affinity'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { readErrorRules, type ErrorRule } from '@shared/error-rules'
 import { readRedactionRules, type RedactionRule } from './request-redaction'
@@ -327,8 +328,8 @@ export function projectSettings(value: unknown): SettingsDto {
         maximum: 1_000_000,
       }),
       affinity_prompt_prefix_bytes: projectSafeInteger(values.affinity_prompt_prefix_bytes, {
-        minimum: 1,
-        maximum: 1_048_576,
+        minimum: affinityPromptPrefixRange.min,
+        maximum: affinityPromptPrefixRange.max,
       }),
       validation_interval: projectSafeInteger(values.validation_interval, { minimum: 1 }),
       request_log_retention_days: projectSafeInteger(values.request_log_retention_days, {

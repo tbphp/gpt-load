@@ -9,11 +9,8 @@ import (
 	"gpt-load/internal/protocol"
 )
 
-const (
-	// DefaultPromptAffinityRoleBytes is the default per-role prefix byte limit for prompt affinity hashing.
-	DefaultPromptAffinityRoleBytes = 4 << 10
-	maxPromptAffinityRoleBytes     = DefaultPromptAffinityRoleBytes
-)
+// DefaultPromptAffinityRoleBytes 是每个角色参与亲和计算的默认字节上限。
+const DefaultPromptAffinityRoleBytes = 4 << 10
 
 type promptAffinityRoot struct {
 	Messages               []promptAffinityMessage `json:"messages"`
@@ -44,25 +41,16 @@ type canonicalPromptAffinityPrefix struct {
 	User       []string `json:"user"`
 }
 
-func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, body []byte) []byte {
-	return InspectPromptAffinityPrefix(clientProtocol, body, DefaultPromptAffinityRoleBytes)
-}
-
-// InspectPromptAffinityPrefix extracts a canonical prompt-prefix payload bounded
-// by maxRoleBytes per role. Non-positive limits fall back to DefaultPromptAffinityRoleBytes.
-func InspectPromptAffinityPrefix(
-	clientProtocol protocol.Protocol,
-	body []byte,
-	maxRoleBytes int,
-) []byte {
-	if maxRoleBytes <= 0 {
+func inspectPromptAffinityPrefix(clientProtocol protocol.Protocol, req *ParsedRequest) []byte {
+	maxRoleBytes := req.AffinityPromptPrefixBytes
+	if maxRoleBytes == 0 {
 		maxRoleBytes = DefaultPromptAffinityRoleBytes
 	}
-	if len(bytes.TrimSpace(body)) == 0 {
+	if len(bytes.TrimSpace(req.Body)) == 0 {
 		return nil
 	}
 	var root promptAffinityRoot
-	if err := json.Unmarshal(body, &root); err != nil {
+	if err := json.Unmarshal(req.Body, &root); err != nil {
 		return nil
 	}
 

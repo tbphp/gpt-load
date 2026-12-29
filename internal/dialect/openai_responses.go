@@ -74,7 +74,7 @@ func (d *OpenAIResponses) InspectRequest(req *ParsedRequest) (RequestMetadata, e
 		(req.Path == openAIResponsesPath || req.Path == openAIResponsesCompactPath)
 	if len(req.Body) > 0 {
 		if metadata.PreviousResponseID == "" {
-			metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req.Body)
+			metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req)
 		}
 		pricingMode, diagnostics, err := openAIRequestPricing(req.Body)
 		if err != nil {

@@ -65,7 +65,7 @@ const (
 	defaultAffinityCapacity          = 10_000
 	maxAffinityCapacity              = 1_000_000
 	defaultAffinityPromptPrefixBytes = 4 << 10
-	maxAffinityPromptPrefixBytes     = 1 << 20
+	maxAffinityPromptPrefixBytes     = 64 << 10
 	maxJSONSafeInteger               = int64(1<<53 - 1)
 )
 
@@ -276,7 +276,7 @@ func ResolveRuntimeSettings(settings config.Settings) (RuntimeSettings, error) {
 			}
 			resolved.AffinityCapacity = capacity
 		case SettingAffinityPromptPrefixBytes:
-			prefixBytes, err := wholeNumberInRange(key, value, 1, maxAffinityPromptPrefixBytes)
+			prefixBytes, err := wholeNumberInRange(key, value, defaultAffinityPromptPrefixBytes, maxAffinityPromptPrefixBytes)
 			if err != nil {
 				return RuntimeSettings{}, err
 			}
@@ -453,7 +453,7 @@ func ValidateRuntimeSetting(key string, value any) error {
 		_, err := wholeNumberInRange(key, value, 1, maxAffinityCapacity)
 		return err
 	case SettingAffinityPromptPrefixBytes:
-		_, err := wholeNumberInRange(key, value, 1, maxAffinityPromptPrefixBytes)
+		_, err := wholeNumberInRange(key, value, defaultAffinityPromptPrefixBytes, maxAffinityPromptPrefixBytes)
 		return err
 	case SettingRequestLogRetentionDays:
 		_, err := wholeNumberInRange(

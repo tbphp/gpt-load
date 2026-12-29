@@ -29,7 +29,7 @@ func (d *OpenAI) InspectRequest(req *ParsedRequest) (RequestMetadata, error) {
 	}
 	metadata.ObserveUsage = true
 	metadata.PromptCacheKey = inspectPromptCacheKey(req.Body)
-	metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req.Body)
+	metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req)
 	metadata.PricingMode, metadata.UsageDiagnostics, err = openAIRequestPricing(req.Body)
 	if err != nil {
 		return RequestMetadata{}, fmt.Errorf("inspect %s request pricing: %w", d.Protocol(), err)

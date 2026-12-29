@@ -513,6 +513,35 @@ func TestInvalidPromptCacheKeyFallsBackWithoutMutatingRequest(t *testing.T) {
 	}
 }
 
+func TestConfiguredPromptPrefixKeepsTokenCountingStateless(t *testing.T) {
+	for _, tc := range []struct {
+		dialect dialect.Dialect
+		path    string
+		body    string
+	}{
+		{dialect.NewAnthropic(), "/v1/messages/count_tokens", `{"model":"model-a","messages":[{"role":"user","content":"hello"}]}`},
+		{dialect.NewGemini(), "/v1beta/models/model-a:countTokens", `{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			forwarder := &scriptedForwarder{results: successfulAffinityResults(2)}
+			engine, _ := newDialectGatewayEngineWithSystemSettings(t, tc.dialect.Protocol(), "model-a",
+				dialect.NewSet(tc.dialect), forwarder, config.Settings{state.SettingAffinityPromptPrefixBytes: 8192},
+				dialectGatewayGroup{id: 1, name: "count", upstreamURL: "https://example.test", apiKeys: []string{"sk-one", "sk-two"}},
+			)
+			for range 2 {
+				request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+				request.Header.Set("Authorization", "Bearer gl-client")
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(response, request)
+				if response.Code != http.StatusOK {
+					t.Fatalf("status=%d body=%s", response.Code, response.Body)
+				}
+			}
+			assertAffinityAttemptKeys(t, forwarder.inputs, []string{"sk-one", "sk-two"})
+		})
+	}
+}
+
 func TestConfigurableAffinityPromptPrefixBytesSeparatesLongBootstrapSessions(t *testing.T) {
 	bootstrap := strings.Repeat("x", dialect.DefaultPromptAffinityRoleBytes+300)
 	bodyA := fmt.Sprintf(`{"model":"gpt-4o","messages":[{"role":"user","content":"%stask-alpha"}]}`, bootstrap)

@@ -1,3 +1,4 @@
+import { affinityPromptPrefixRange } from '@shared/affinity'
 import type { CodexLiveMode } from '@shared/codex-live'
 import { cloneErrorRules, validErrorRules, type ErrorRule } from '@shared/error-rules'
 import type { RedactionRule } from '@/app/resources/request-redaction'
@@ -340,7 +341,8 @@ export function isValidAffinityCapacity(value: number): boolean {
 }
 
 export function isValidAffinityPromptPrefixBytes(value: number): boolean {
-  return Number.isSafeInteger(value) && value >= 1 && value <= 1_048_576
+  const { min, max } = affinityPromptPrefixRange
+  return Number.isSafeInteger(value) && value >= min && value <= max
 }
 
 export function isValidNonNegativeInteger(value: number): boolean {
