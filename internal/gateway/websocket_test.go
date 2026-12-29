@@ -989,7 +989,13 @@ func TestWebsocketRetriesOnlyUnsentUnboundTurns(t *testing.T) {
 
 func dialGatewayWebsocket(t *testing.T, endpoint string) *websocket.Conn {
 	t.Helper()
-	conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(endpoint, "http")+"/v1/responses", http.Header{"Authorization": {"Bearer gl-client"}})
+	return dialGatewayWebsocketWithHeaders(t, endpoint, http.Header{})
+}
+
+func dialGatewayWebsocketWithHeaders(t *testing.T, endpoint string, headers http.Header) *websocket.Conn {
+	t.Helper()
+	headers.Set("Authorization", "Bearer gl-client")
+	conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(endpoint, "http")+"/v1/responses", headers)
 	if err != nil {
 		if response != nil {
 			_ = response.Body.Close()

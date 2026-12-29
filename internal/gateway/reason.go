@@ -12,6 +12,7 @@ import (
 
 	"gpt-load/internal/accessquota"
 	"gpt-load/internal/execution"
+	"gpt-load/internal/platform/i18n"
 	"gpt-load/internal/pricing"
 )
 
@@ -19,6 +20,14 @@ type reason struct {
 	Status  int
 	Code    string
 	Message string
+}
+
+// 已有网关错误保留原文，新错误按错误码查找翻译。
+func (value reason) localized(request *http.Request) reason {
+	if value.Message == "" {
+		value.Message = i18n.T(i18n.GetLocalizer(request.Header.Get("Accept-Language")), "gateway."+value.Code)
+	}
+	return value
 }
 
 func providerErrorReason(result UpstreamResult) reason {
@@ -33,6 +42,8 @@ var (
 	reasonEndpointNotFound              = reason{Status: http.StatusNotFound, Code: "protocol_endpoint_not_found", Message: "Protocol endpoint not found."}
 	reasonMethodNotAllowed              = reason{Status: http.StatusMethodNotAllowed, Code: "method_not_allowed", Message: "Method not allowed."}
 	reasonInvalidProtocolRequest        = reason{Status: http.StatusBadRequest, Code: "invalid_protocol_request", Message: "Invalid protocol request."}
+	reasonInvalidRequestTarget          = reason{Status: http.StatusBadRequest, Code: "invalid_request_target"}
+	reasonRequestTargetConflict         = reason{Status: http.StatusConflict, Code: "request_target_conflict"}
 	reasonResponseBindingNotFound       = reason{Status: http.StatusBadRequest, Code: "response_binding_not_found", Message: "Previous response ownership could not be located."}
 	reasonResponseResourceNotFound      = reason{Status: http.StatusNotFound, Code: "response_resource_not_found", Message: "Response resource could not be located."}
 	reasonModelRequiredByFilter         = reason{Status: http.StatusBadRequest, Code: "model_required_by_filter", Message: "A model is required by the access key filter."}

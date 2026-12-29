@@ -1,12 +1,14 @@
 package locales
 
-// MessagesEnUS contains English (US) control-plane translations.
+// MessagesEnUS contains English (US) translations.
 var MessagesEnUS = map[string]string{
 	"demo.restricted":                            "This action is unavailable in the demo. Upstream requests, authorization, and network probes are disabled.",
 	"access_key.custom_invalid":                  "Use up to 256 visible ASCII characters without spaces or control characters.",
 	"access_key.admin_conflict":                  "The administrator key cannot be used as an access key.",
 	"access_key.exists":                          "This access key already exists. Use a different key.",
 	"common.success":                             "Success",
+	"gateway.invalid_request_target":             "Each group or credential ID header must contain a single positive decimal integer.",
+	"gateway.request_target_conflict":            "The requested group or credential conflicts with the session binding.",
 	"route.not_found":                            "Route not found",
 	"route.method_not_allowed":                   "Method not allowed",
 	"bad_request":                                "Bad request",
