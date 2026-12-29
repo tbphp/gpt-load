@@ -26,6 +26,9 @@ const (
 	signatureWrapperPrefix = "R0xEU0lH"
 	signatureRecordVersion = 2
 	signatureHashBytes     = 12
+	// claudeReasoningSignatureLabel 是转换通道放在 Responses 推理项 encrypted_content 里、
+	// 标明内容为 Claude 思考签名的前缀。
+	claudeReasoningSignatureLabel = "bifrost:rt1:signature:"
 )
 
 var errSignatureRecord = errors.New("invalid signature record")
@@ -358,6 +361,19 @@ func signaturePosition(v gjson.Result, field string) (gjson.Result, []any, bool)
 	}
 	signature := PathValue(v, path)
 	return signature, path, signature.Type == gjson.String && signature.Str != "" && !placeholderSignature(signature.Str)
+}
+
+// ReasoningItemSignature 返回 Responses 推理项自身的签名及其路径。Claude 的思考经转换通道成为推理项时，
+// 正文在 summary、签名在 encrypted_content，推理项本身就是签名块。其他加密推理不校验摘要，不在此列。
+// 响应侧写入还原记录与请求侧换回原文共用这一判断；已带记录的值来自本网关或上一级网关。
+func ReasoningItemSignature(item gjson.Result) (gjson.Result, []any, bool) {
+	if item.Get("type").Str != "reasoning" {
+		return gjson.Result{}, nil, false
+	}
+	path := []any{"encrypted_content"}
+	signature := PathValue(item, path)
+	return signature, path, signature.Type == gjson.String &&
+		(strings.HasPrefix(signature.Str, claudeReasoningSignatureLabel) || strings.HasPrefix(signature.Str, signatureWrapperPrefix))
 }
 
 // placeholderSignature 报告签名是否为 Gemini 文档给出的占位值。客户端转接其他来源的历史时填入，

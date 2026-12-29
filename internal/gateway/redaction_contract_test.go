@@ -271,6 +271,14 @@ func TestRedactionContractSignedContentRoundTrip(t *testing.T) {
 			request:  func(item string) string { return `{"input":[` + item + `]}` },
 			outbound: "input.0",
 		},
+		{
+			name: "responses reasoning item with claude signature", protocol: protocol.OpenAIResponses,
+			upstream: `{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"user ` + token + `; test with bob@example.invalid"}],"encrypted_content":"bifrost:rt1:signature:anthropic-claude-v1::SIG"}`,
+			response: func(item string) string { return `{"object":"response","output":[` + item + `]}` },
+			client:   "output.0",
+			request:  func(item string) string { return `{"input":[` + item + `]}` },
+			outbound: "input.0",
+		},
 	}
 	for _, tc := range cases {
 		restored, err := restoreUnaryBusinessFields([]byte(tc.response(tc.upstream)), tc.protocol, c.RestoreText, false, newRedactionSigner(c))

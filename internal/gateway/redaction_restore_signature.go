@@ -120,7 +120,7 @@ func (signer *redactionSigner) signPayload(original, restored []byte, blocks []r
 }
 
 // unarySignedBlocks 列出响应里的协议签名位置：Claude 思考块、Gemini 片段、Chat 的
-// reasoning_details 与 Gemini 兼容接口的工具调用、Responses 推理项的推理文本。
+// reasoning_details 与 Gemini 兼容接口的工具调用、Responses 推理项的推理文本与 Claude 签名。
 // 工具参数等业务数据里的同名字段不是签名。
 func unarySignedBlocks(clientProtocol protocol.Protocol, root gjson.Result) []redactionSignedBlock {
 	var blocks []redactionSignedBlock
@@ -176,6 +176,9 @@ func responsesReasoningSignedBlocks(path string, item gjson.Result) []redactionS
 		return nil
 	}
 	var blocks []redactionSignedBlock
+	if _, signature, found := requestredact.ReasoningItemSignature(item); found {
+		blocks = append(blocks, redactionSignedBlock{block: path, signature: signature})
+	}
 	redactionEach(item.Get("content"), func(i int, part gjson.Result) {
 		if part.Get("type").Str == "reasoning_text" {
 			blocks = append(blocks, redactionSignedBlock{block: path + ".content." + strconv.Itoa(i), signature: []any{"signature"}})
