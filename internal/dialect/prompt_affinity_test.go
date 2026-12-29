@@ -111,15 +111,15 @@ func TestPromptAffinityPrefixChangesWithInitialInstructionOrUserText(t *testing.
 
 	base := inspectPromptAffinityPrefix(
 		NewOpenAI().Protocol(),
-		[]byte(`{"messages":[{"role":"system","content":"one"},{"role":"user","content":"hello"}]}`),
+		&ParsedRequest{Body: []byte(`{"messages":[{"role":"system","content":"one"},{"role":"user","content":"hello"}]}`)},
 	)
 	changedSystem := inspectPromptAffinityPrefix(
 		NewOpenAI().Protocol(),
-		[]byte(`{"messages":[{"role":"system","content":"two"},{"role":"user","content":"hello"}]}`),
+		&ParsedRequest{Body: []byte(`{"messages":[{"role":"system","content":"two"},{"role":"user","content":"hello"}]}`)},
 	)
 	changedUser := inspectPromptAffinityPrefix(
 		NewOpenAI().Protocol(),
-		[]byte(`{"messages":[{"role":"system","content":"one"},{"role":"user","content":"different"}]}`),
+		&ParsedRequest{Body: []byte(`{"messages":[{"role":"system","content":"one"},{"role":"user","content":"different"}]}`)},
 	)
 	if len(base) == 0 || bytes.Equal(base, changedSystem) || bytes.Equal(base, changedUser) {
 		t.Fatalf("prefixes = %q / %q / %q, want non-empty distinct values", base, changedSystem, changedUser)
@@ -158,7 +158,7 @@ func TestPromptAffinityPrefixRequiresInitialUserText(t *testing.T) {
 func TestPromptAffinityPrefixBoundsEachRoleWithoutBreakingUTF8(t *testing.T) {
 	t.Parallel()
 
-	longText := strings.Repeat("界", maxPromptAffinityRoleBytes)
+	longText := strings.Repeat("界", DefaultPromptAffinityRoleBytes)
 	body, err := json.Marshal(map[string]any{
 		"messages": []map[string]string{
 			{"role": "system", "content": longText},
@@ -168,7 +168,7 @@ func TestPromptAffinityPrefixBoundsEachRoleWithoutBreakingUTF8(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal() error = %v", err)
 	}
-	prefix := inspectPromptAffinityPrefix(NewOpenAI().Protocol(), body)
+	prefix := inspectPromptAffinityPrefix(NewOpenAI().Protocol(), &ParsedRequest{Body: body})
 	var decoded canonicalPromptAffinityPrefix
 	if err := json.Unmarshal(prefix, &decoded); err != nil {
 		t.Fatalf("decode affinity prefix: %v", err)
@@ -181,8 +181,44 @@ func TestPromptAffinityPrefixBoundsEachRoleWithoutBreakingUTF8(t *testing.T) {
 			}
 			total += len(part)
 		}
-		if total == 0 || total > maxPromptAffinityRoleBytes {
-			t.Fatalf("%s bytes = %d, want 1..%d", name, total, maxPromptAffinityRoleBytes)
+		if total == 0 || total > DefaultPromptAffinityRoleBytes {
+			t.Fatalf("%s bytes = %d, want 1..%d", name, total, DefaultPromptAffinityRoleBytes)
 		}
+	}
+}
+
+func TestPromptAffinityPrefixSupportsConfigurableRoleByteLimit(t *testing.T) {
+	t.Parallel()
+
+	bootstrap := strings.Repeat("b", DefaultPromptAffinityRoleBytes+256)
+	for _, tc := range []struct {
+		dialect Dialect
+		path    string
+		body    string
+	}{
+		{NewOpenAI(), "/v1/chat/completions", `{"model":"gpt-4o","messages":[{"role":"user","content":"TASK"}]}`},
+		{NewOpenAIResponses(), "/v1/responses", `{"model":"gpt-4o","input":"TASK"}`},
+		{NewAnthropic(), "/v1/messages", `{"model":"claude","messages":[{"role":"user","content":"TASK"}]}`},
+		{NewGemini(), "/v1beta/models/gemini:generateContent", `{"contents":[{"role":"user","parts":[{"text":"TASK"}]}]}`},
+	} {
+		t.Run(string(tc.dialect.Protocol()), func(t *testing.T) {
+			prefix := func(task string, limit int) []byte {
+				t.Helper()
+				metadata, err := tc.dialect.InspectRequest(&ParsedRequest{
+					Method: http.MethodPost, Path: tc.path, AffinityPromptPrefixBytes: limit,
+					Body: []byte(strings.Replace(tc.body, "TASK", bootstrap+task, 1)),
+				})
+				if err != nil || len(metadata.AffinityPrefix) == 0 {
+					t.Fatalf("expected prompt prefix with limit %d, err=%v", limit, err)
+				}
+				return metadata.AffinityPrefix
+			}
+			if !bytes.Equal(prefix("alpha", 0), prefix("beta", 4096)) {
+				t.Fatal("default prefix should only include the shared bootstrap")
+			}
+			if bytes.Equal(prefix("alpha", 8192), prefix("beta", 8192)) {
+				t.Fatal("extended prefix should distinguish different tasks")
+			}
+		})
 	}
 }

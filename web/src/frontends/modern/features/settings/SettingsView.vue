@@ -115,6 +115,7 @@ const sectionFields: Record<SectionID, readonly SettingKey[]> = {
     'affinity_enabled',
     'affinity_ttl',
     'affinity_capacity',
+    'affinity_prompt_prefix_bytes',
     'error_rules',
   ],
   connection: [
@@ -164,7 +165,11 @@ const reliability: readonly SettingNumber[] = [
   'blacklist_threshold',
   'validation_interval',
 ]
-const affinityNumbers: readonly SettingNumber[] = ['affinity_ttl', 'affinity_capacity']
+const affinityNumbers: readonly SettingNumber[] = [
+  'affinity_ttl',
+  'affinity_capacity',
+  'affinity_prompt_prefix_bytes',
+]
 const headerKeys = ['header_rules', 'response_header_rules'] as const
 const corsLists = ['allowed_methods', 'allowed_headers', 'exposed_headers'] as const
 const state = useURLState(

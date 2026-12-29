@@ -59,7 +59,7 @@ func (d *Anthropic) InspectRequest(req *ParsedRequest) (RequestMetadata, error) 
 		return RequestMetadata{}, fmt.Errorf("decode %s request: %w", d.Protocol(), err)
 	}
 	metadata.ObserveUsage = true
-	metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req.Body)
+	metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req)
 	metadata.Reasoning = inspectAnthropicReasoning(req.Body)
 	metadata.Operation, metadata.RouteRequirement = chatExecutionMetadata(
 		d.Protocol(),

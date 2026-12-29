@@ -16,6 +16,8 @@ type ParsedRequest struct {
 	RawQuery string
 	Header   http.Header
 	Body     []byte
+	// 只影响提示词亲和前缀的提取，零值沿用默认长度。
+	AffinityPromptPrefixBytes int
 }
 
 type RequestMetadata struct {

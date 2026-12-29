@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { affinityPromptPrefixRange } from '@shared/affinity'
 import { cloneErrorRules, type ErrorRule } from '@shared/error-rules'
 import { useI18n } from 'vue-i18n'
 
@@ -17,6 +18,7 @@ import ErrorRulesEditor from '@/components/config/ErrorRulesEditor.vue'
 import {
   createSettingsDraft,
   isValidAffinityCapacity,
+  isValidAffinityPromptPrefixBytes,
   isValidTimeout,
   setSettingsOverride,
   type SettingsDraft,
@@ -32,7 +34,26 @@ const emit = defineEmits<{
   change: [change: SettingsDraftChange]
 }>()
 const { locale, t } = useI18n()
-const numericKeys = ['affinity_ttl', 'affinity_capacity'] as const
+const numericFields = {
+  affinity_ttl: {
+    min: 1,
+    max: 9_223_372_036,
+    unit: 'settings.runtime.seconds',
+    validate: isValidTimeout,
+  },
+  affinity_capacity: {
+    min: 1,
+    max: 1_000_000,
+    unit: 'settings.affinity.entries',
+    validate: isValidAffinityCapacity,
+  },
+  affinity_prompt_prefix_bytes: {
+    ...affinityPromptPrefixRange,
+    unit: 'settings.affinity.bytes',
+    validate: isValidAffinityPromptPrefixBytes,
+  },
+} as const
+type NumericKey = keyof typeof numericFields
 const routeStrategyOptions = computed<SegmentedControlOption[]>(() =>
   routeStrategies.map((value) => ({
     value,
@@ -94,22 +115,19 @@ function setEnabled(value: boolean): void {
   publish('affinity_enabled', draft)
 }
 
-function setNumber(key: (typeof numericKeys)[number], value: string): void {
+function setNumber(key: NumericKey, value: string): void {
   const draft = cloneDraft()
   draft.values[key] = value.trim() === '' ? Number.NaN : Number(value)
   publish(key, draft)
 }
 
-function numberFieldError(key: (typeof numericKeys)[number]): string | undefined {
+function numberFieldError(key: NumericKey): string | undefined {
   if (!hasOverride(key)) return undefined
-  const valid =
-    key === 'affinity_ttl'
-      ? isValidTimeout(props.draft.values[key])
-      : isValidAffinityCapacity(props.draft.values[key])
+  const valid = numericFields[key].validate(props.draft.values[key])
   return valid ? undefined : t(`settings.affinity.${key}Error`)
 }
 
-function numberFieldValue(key: (typeof numericKeys)[number]): string {
+function numberFieldValue(key: NumericKey): string {
   if (isPendingRestore(key)) return t('settings.runtime.resetPending')
   return t(`settings.affinity.${key}Effective`, {
     value: formatInteger(props.base.settings.values[key], locale.value),
@@ -181,7 +199,7 @@ function setErrorRules(value: ErrorRule[]): void {
       </SettingRow>
 
       <SettingRow
-        v-for="key in numericKeys"
+        v-for="(field, key) in numericFields"
         :key="key"
         :label="t(`settings.affinity.${key}`)"
         :value="numberFieldValue(key)"
@@ -189,7 +207,7 @@ function setErrorRules(value: ErrorRule[]): void {
         :action-label="actionLabel(key)"
         :overridden="hasOverride(key)"
         :pending-restore="isPendingRestore(key)"
-        :divided="key !== 'affinity_capacity'"
+        :divided="key !== 'affinity_prompt_prefix_bytes'"
         :disabled="disabled"
         @toggle="toggleOverride(key)"
       >
@@ -205,8 +223,8 @@ function setErrorRules(value: ErrorRule[]): void {
                   appearance="surface"
                   size="compact"
                   monospace
-                  min="1"
-                  :max="key === 'affinity_ttl' ? '9223372036' : '1000000'"
+                  :min="field.min"
+                  :max="field.max"
                   step="1"
                   inputmode="numeric"
                   :disabled="disabled"
@@ -216,13 +234,7 @@ function setErrorRules(value: ErrorRule[]): void {
                 />
               </template>
             </CompactFieldError>
-            <span aria-hidden="true">
-              {{
-                key === 'affinity_ttl'
-                  ? t('settings.runtime.seconds')
-                  : t('settings.affinity.entries')
-              }}
-            </span>
+            <span aria-hidden="true">{{ t(field.unit) }}</span>
           </div>
         </template>
       </SettingRow>

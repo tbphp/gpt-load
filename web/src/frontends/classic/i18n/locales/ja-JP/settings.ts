@@ -127,6 +127,10 @@ export default {
       affinity_capacity: 'キャッシュ容量',
       affinity_capacityEffective: '{value} 件',
       affinity_capacityError: '1 から 1,000,000 までの整数を入力してください。',
+      affinity_prompt_prefix_bytes: 'プロンプト接頭辞バイト数',
+      affinity_prompt_prefix_bytesEffective: '{value} バイト',
+      affinity_prompt_prefix_bytesError: '4,096 から 65,536 までの整数を入力してください。',
+      bytes: 'バイト',
       entries: '件',
     },
     headers: {

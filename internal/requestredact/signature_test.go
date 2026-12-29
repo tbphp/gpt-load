@@ -105,6 +105,8 @@ func TestApplyLeavesUnrecordedSignedContentUnchanged(t *testing.T) {
 			`{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"email\":\"bob@example.com\"}"},"extra_content":{"google":{"thought_signature":"SIG"}}}`},
 		{`{"input":[` + chatUser + `,{"type":"reasoning","summary":[],"content":[%s]}]}`, "input.1.content.0", "input.0.content",
 			`{"type":"reasoning_text","text":"bob@example.com","signature":"SIG"}`},
+		{`{"input":[` + chatUser + `,%s]}`, "input.1", "input.0.content",
+			`{"type":"reasoning","summary":[{"type":"summary_text","text":"bob@example.com"}],"encrypted_content":"bifrost:rt1:signature:anthropic-claude-v1::SIG"}`},
 	}
 	for mode, compiled := range signedTestRules(t) {
 		for _, tc := range signed {
@@ -159,6 +161,11 @@ func TestApplyRedactsSignatureLookalikesOutsideProtocolPositions(t *testing.T) {
 		"nested parts":         `{"messages":[{"role":"assistant","content":"ok","extra":{"parts":[{"text":"alice@example.com","thoughtSignature":"SIG"}]}}]}`,
 		"nested content":       `{"messages":[{"role":"assistant","content":"ok","extra":{"content":[{"type":"thinking","thinking":"alice@example.com","signature":"SIG"}]}}]}`,
 		"array inside content": `{"messages":[{"role":"assistant","content":[[{"type":"thinking","thinking":"alice@example.com","signature":"SIG"}]]}]}`,
+		// 推理项的 encrypted_content 只有带 Claude 思考签名标签时才是对摘要的签名，且只认推理项本身。
+		"opaque reasoning item":   `{"input":[{"type":"reasoning","summary":[{"type":"summary_text","text":"alice@example.com"}],"encrypted_content":"gAAAAABSIG"}]}`,
+		"redacted reasoning item": `{"input":[{"type":"reasoning","summary":[{"type":"summary_text","text":"alice@example.com"}],"encrypted_content":"bifrost:rt1:redacted:anthropic-claude-v1::SIG"}]}`,
+		"labelled message":        `{"input":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"alice@example.com"}],"encrypted_content":"bifrost:rt1:signature:anthropic-claude-v1::SIG"}]}`,
+		"nested reasoning item":   `{"messages":[{"role":"assistant","content":"ok","extra":{"type":"reasoning","summary":[{"type":"summary_text","text":"alice@example.com"}],"encrypted_content":"bifrost:rt1:signature:anthropic-claude-v1::SIG"}}]}`,
 	}
 	for mode, compiled := range signedTestRules(t) {
 		if mode == "none" {
@@ -190,6 +197,36 @@ func TestApplyRestoresOnlyRecordedPositions(t *testing.T) {
 		got, err := compiled.ApplyWithCipher([]byte(body), cipher)
 		if err != nil || gjson.GetBytes(got, "messages.0.content.0").Raw != upstream {
 			t.Errorf("%s: signed content = %s / %v, want %s", mode, gjson.GetBytes(got, "messages.0.content.0").Raw, err, upstream)
+		}
+	}
+}
+
+// Claude 思考经转换通道成为 Responses 推理项时，签名在 encrypted_content、正文在 summary：
+// 推理项本身就是签名块，未改动时整项换回上游原文，改动过则加密正文并换回原签名。
+func TestApplyRestoresClaudeReasoningItem(t *testing.T) {
+	cipher := signedTestCipher(t, 3)
+	token, err := cipher.EncryptToken("alice@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const signature = "bifrost:rt1:signature:anthropic-claude-v1::SIG"
+	item := func(text, encrypted string) string {
+		return `{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":` + signedTestString(t, text) + `}],"encrypted_content":` + signedTestString(t, encrypted) + `}`
+	}
+	visible := "user alice@example.com; test with bob@example.com"
+	wrapped := WrapSignature(signature, []SignedString{{Path: []any{"summary", 0, "text"}, Value: visible,
+		Spans: []RestoreSpan{{Offset: 5, Length: len("alice@example.com"), Original: token}}}})
+	for mode, compiled := range signedTestRules(t) {
+		got, err := compiled.ApplyWithCipher([]byte(`{"input":[`+item(visible, wrapped)+`]}`), cipher)
+		if want := item("user "+token+"; test with bob@example.com", signature); err != nil || gjson.GetBytes(got, "input.0").Raw != want {
+			t.Errorf("%s: reasoning item = %s / %v, want %s", mode, gjson.GetBytes(got, "input.0").Raw, err, want)
+		}
+		got, err = compiled.ApplyWithCipher([]byte(`{"input":[`+item(visible+" edited", wrapped)+`]}`), cipher)
+		if err != nil || gjson.GetBytes(got, "input.0.encrypted_content").Str != signature {
+			t.Errorf("%s: original signature was not restored: %s / %v", mode, got, err)
+		}
+		if mode != "none" && strings.Contains(string(got), "@example.com") {
+			t.Errorf("%s: changed reasoning item leaked plaintext: %s", mode, got)
 		}
 	}
 }

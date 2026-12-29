@@ -44,7 +44,7 @@ func (d *Gemini) InspectRequest(req *ParsedRequest) (RequestMetadata, error) {
 		metadata.RouteRequirement = execution.RouteRequirementAny
 		return metadata, nil
 	}
-	metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req.Body)
+	metadata.AffinityPrefix = inspectPromptAffinityPrefix(d.Protocol(), req)
 	metadata.ObserveUsage = true
 	metadata.Reasoning = inspectGeminiReasoning(req.Body)
 	metadata.Operation, metadata.RouteRequirement = chatExecutionMetadata(

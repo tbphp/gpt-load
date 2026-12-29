@@ -1,3 +1,4 @@
+import { affinityPromptPrefixRange } from '@shared/affinity'
 import { codexLiveModes, type CodexLiveMode } from '@shared/codex-live'
 import { readErrorRules, type ErrorRule } from '@shared/error-rules'
 import { readRedactionRules, type RedactionRule } from './request-redaction'
@@ -29,6 +30,7 @@ export const settingNumbers = {
   blacklist_threshold: { min: 0, max: Number.MAX_SAFE_INTEGER, unit: 'times' },
   affinity_ttl: { min: 1, max: 9_223_372_036, unit: 'seconds' },
   affinity_capacity: { min: 1, max: 1_000_000, unit: 'entries' },
+  affinity_prompt_prefix_bytes: { ...affinityPromptPrefixRange, unit: 'bytes' },
   validation_interval: { min: 1, max: 9_223_372_036, unit: 'seconds' },
   request_log_retention_days: { min: 1, max: 365, unit: 'days' },
 } as const
