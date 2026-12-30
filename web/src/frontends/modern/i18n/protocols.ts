@@ -13,6 +13,7 @@ export const protocolOrder = [
   'rerank',
   'decisions',
   'audio-speech',
+  'audio-transcription',
   'mistral',
 ] as const
 export const protocolMessages = Object.fromEntries(

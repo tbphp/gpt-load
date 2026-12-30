@@ -167,6 +167,7 @@ func modelListProtocols(value protocol.Protocol) []protocol.Protocol {
 			protocol.Rerank,
 			protocol.Decisions,
 			protocol.AudioSpeech,
+			protocol.AudioTranscription,
 		}
 	}
 	if value == protocol.Gemini {

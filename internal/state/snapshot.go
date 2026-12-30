@@ -521,7 +521,7 @@ func appendExecutionTargets(
 				execution.OperationImagesEdit,
 				execution.OperationEmbeddingsCreate, execution.OperationRerank,
 				execution.OperationDecisionsCreate,
-				execution.OperationAudioSpeech,
+				execution.OperationAudioSpeech, execution.OperationAudioTranscription,
 				execution.OperationMistralOCR,
 				execution.OperationMistralFIM,
 				execution.OperationMistralAudioTranscription,

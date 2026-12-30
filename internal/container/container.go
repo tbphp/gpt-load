@@ -176,6 +176,7 @@ func BuildContainer(configure ...func(*dig.Container) error) (*dig.Container, er
 		dialect.NewGeminiEmbeddings,
 		dialect.NewGeminiDecisions,
 		dialect.NewAudioSpeech,
+		dialect.NewAudioTranscription,
 		dialect.NewMistral,
 		func(
 			openAI *dialect.OpenAI,
@@ -190,11 +191,12 @@ func BuildContainer(configure ...func(*dig.Container) error) (*dig.Container, er
 			geminiEmbeddings *dialect.GeminiEmbeddings,
 			geminiDecisions *dialect.GeminiDecisions,
 			audioSpeech *dialect.AudioSpeech,
+			audioTranscription *dialect.AudioTranscription,
 			mistral *dialect.Mistral,
 		) dialect.Set {
 			return dialect.NewSet(
 				openAI, openAIResponses, openAIImages, openAIEmbeddings, openAIDecisions, rerank, decisions, anthropic, gemini, geminiEmbeddings,
-				geminiDecisions, audioSpeech, mistral,
+				geminiDecisions, audioSpeech, audioTranscription, mistral,
 			)
 		},
 		func(registry *channel.Registry) (*bifrostexecutor.RuntimeManager, error) {

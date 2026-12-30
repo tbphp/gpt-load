@@ -138,6 +138,7 @@ SSH やリモートブラウザ経由で操作する場合、ブラウザの `lo
 | OpenAI Decisions        | `POST /v1/decisions`                                               |
 | Rerank                  | `POST /v1/rerank`                                                  |
 | Audio Speech            | `POST /v1/audio/speech`                                            |
+| Audio Transcription     | `POST /v1/audio/transcriptions`                                    |
 | Mistral ネイティブ      | `/v1/ocr`、`/v1/audio/transcriptions` |
 | Anthropic Messages      | `POST /v1/messages`                                                |
 | Gemini                  | `/v1beta/models/...`                                               |

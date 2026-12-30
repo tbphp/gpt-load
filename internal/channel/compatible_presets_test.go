@@ -66,6 +66,7 @@ func TestCompatiblePresetsReuseExistingRoutesAndCredentials(t *testing.T) {
 				if test.id == Mistral {
 					allowed[protocol.Mistral] = true
 					allowed[protocol.AudioSpeech] = true
+					allowed[protocol.AudioTranscription] = true
 				}
 			}
 			if len(descriptor.ClientProtocols) != len(allowed) {

@@ -70,6 +70,7 @@ export type RouteInspectOperation =
   | 'audio_speech'
   | 'mistral_ocr'
   | 'mistral_fim'
+  | 'audio_transcription'
   | 'mistral_audio_transcription'
   | 'mistral_moderation'
   | 'mistral_chat_moderation'
@@ -143,6 +144,7 @@ export const routeInspectOperations = [
   'audio_speech',
   'mistral_ocr',
   'mistral_fim',
+  'audio_transcription',
   'mistral_audio_transcription',
   'mistral_moderation',
   'mistral_chat_moderation',

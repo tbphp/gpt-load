@@ -75,11 +75,15 @@ func (d *Mistral) RewriteRequestModel(request *ParsedRequest, model string) (*Pa
 	if metadata.Model == nil {
 		return cloneParsedRequest(request)
 	}
+	return rewriteMultipartOrJSONModel(request, model, d.Protocol())
+}
+
+func rewriteMultipartOrJSONModel(request *ParsedRequest, model string, clientProtocol protocol.Protocol) (*ParsedRequest, error) {
 	mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if strings.EqualFold(mediaType, "multipart/form-data") {
 		body, contentType, err := rewriteMultipartModel(request.Body, request.Header.Get("Content-Type"), model)
 		if err != nil {
-			return nil, fmt.Errorf("rewrite %s multipart request: %w", d.Protocol(), err)
+			return nil, fmt.Errorf("rewrite %s multipart request: %w", clientProtocol, err)
 		}
 		clone, err := cloneParsedRequest(request)
 		if err != nil {
@@ -92,12 +96,16 @@ func (d *Mistral) RewriteRequestModel(request *ParsedRequest, model string) (*Pa
 		clone.Header.Set("Content-Type", contentType)
 		return clone, nil
 	}
-	return rewriteJSONRequestModel(request, model, string(d.Protocol()))
+	return rewriteJSONRequestModel(request, model, string(clientProtocol))
 }
 
 // RewriteResponseModel writes the client-facing model back into a JSON object
 // that already has a model field. Non-object bodies are copied unchanged.
 func (*Mistral) RewriteResponseModel(body []byte, model string) ([]byte, error) {
+	return rewriteOptionalResponseModel(body, model)
+}
+
+func rewriteOptionalResponseModel(body []byte, model string) ([]byte, error) {
 	if err := validateModelRewriteTarget(model, false); err != nil {
 		return nil, err
 	}
@@ -210,7 +218,7 @@ func inspectMistralBody(request *ParsedRequest, operation execution.Operation) (
 	}
 	mediaType = strings.ToLower(mediaType)
 	if mediaType == "multipart/form-data" {
-		model, found, err := readMultipartModel(request.Body, contentType)
+		model, found, err := readMultipartModel(request.Body, contentType, operation == execution.OperationAudioTranscription)
 		if err != nil {
 			return "", false, err
 		}
@@ -256,7 +264,7 @@ func inspectMistralRealtimeModel(request *ParsedRequest) (string, bool, error) {
 }
 
 // readMultipartModel finds the model field in a multipart body.
-func readMultipartModel(body []byte, contentType string) (string, bool, error) {
+func readMultipartModel(body []byte, contentType string, unaryTranscription bool) (string, bool, error) {
 	_, params, err := mime.ParseMediaType(contentType)
 	if err != nil {
 		return "", false, fmt.Errorf("decode multipart content type: %w", err)
@@ -278,6 +286,14 @@ func readMultipartModel(body []byte, contentType string) (string, bool, error) {
 		}
 		name := part.FormName()
 		filename := part.FileName()
+		if unaryTranscription && name == "stream" && filename == "" {
+			raw, err := io.ReadAll(io.LimitReader(part, 6))
+			_ = part.Close()
+			if err != nil || (!strings.EqualFold(string(raw), "false") && string(raw) != "0") {
+				return "", false, fmt.Errorf("streaming audio transcription is not supported")
+			}
+			continue
+		}
 		if name == "model" && filename == "" {
 			if found {
 				_ = part.Close()

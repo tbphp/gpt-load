@@ -167,7 +167,7 @@ func TestAudioSpeechTargetsUseChannelDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		baseURL, path, err := audioSpeechTarget(resolved, "/v1/audio/speech")
+		baseURL, path, err := audioTarget(resolved, "/v1/audio/speech")
 		if err != nil || baseURL != test.baseURL || path != test.path {
 			t.Fatalf("%s target = %q %q, %v", test.channelID, baseURL, path, err)
 		}

@@ -74,6 +74,9 @@ func nativeRouteImplemented(
 	clientProtocol protocol.Protocol,
 	operation execution.Operation,
 ) bool {
+	if clientProtocol == protocol.AudioTranscription {
+		return (providerKind == channel.ProviderOpenAI || providerKind == channel.ProviderOpenAICompatible) && operation == execution.OperationAudioTranscription
+	}
 	if clientProtocol == protocol.OpenAIDecisions {
 		return (providerKind == channel.ProviderOpenAI || providerKind == channel.ProviderOpenAICompatible) &&
 			(operation == execution.OperationDecisionsCreate || operation == execution.OperationProbe)

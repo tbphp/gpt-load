@@ -551,6 +551,7 @@ func TestBuildContainerResolvesAllDialects(t *testing.T) {
 		geminiEmbeddings *dialect.GeminiEmbeddings,
 		geminiDecisions *dialect.GeminiDecisions,
 		audioSpeech *dialect.AudioSpeech,
+		audioTranscription *dialect.AudioTranscription,
 		mistral *dialect.Mistral,
 		values dialect.Set,
 		db *gorm.DB,
@@ -573,7 +574,8 @@ func TestBuildContainerResolvesAllDialects(t *testing.T) {
 			values[protocol.GeminiEmbeddings] != geminiEmbeddings ||
 			values[protocol.GeminiDecisions] != geminiDecisions ||
 			values[protocol.AudioSpeech] != audioSpeech ||
-			values[protocol.Mistral] != mistral || len(values) != 13 {
+			values[protocol.AudioTranscription] != audioTranscription ||
+			values[protocol.Mistral] != mistral || len(values) != 14 {
 			t.Fatalf("dialect Set = %#v", values)
 		}
 	})

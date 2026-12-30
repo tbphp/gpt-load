@@ -23,6 +23,8 @@ const (
 	// AudioSpeech 表示各渠道的 POST /v1/audio/speech。网关读取模型与原生流式开关，
 	// 保留渠道原生的请求和响应格式。
 	AudioSpeech Protocol = "audio-speech"
+	// AudioTranscription 表示兼容渠道的 POST /v1/audio/transcriptions。
+	AudioTranscription Protocol = "audio-transcription"
 	// Mistral is the native surface for Mistral-only HTTP APIs. Chat,
 	// embeddings, and speech stay on the shared protocols.
 	Mistral Protocol = "mistral"
@@ -31,7 +33,7 @@ const (
 func (p Protocol) Valid() bool {
 	switch p {
 	case OpenAICompletions, OpenAIResponses, OpenAIImages, OpenAIEmbeddings, OpenAIDecisions, CodexLive, Rerank, Decisions,
-		AudioSpeech, Anthropic, Gemini, GeminiEmbeddings, GeminiDecisions, Mistral:
+		AudioSpeech, AudioTranscription, Anthropic, Gemini, GeminiEmbeddings, GeminiDecisions, Mistral:
 		return true
 	default:
 		return false
@@ -41,7 +43,7 @@ func (p Protocol) Valid() bool {
 func (p Protocol) DataPlaneEnabled() bool {
 	switch p {
 	case OpenAICompletions, OpenAIResponses, OpenAIImages, OpenAIEmbeddings, OpenAIDecisions, CodexLive, Rerank, Decisions,
-		AudioSpeech, Anthropic, Gemini, GeminiEmbeddings, GeminiDecisions, Mistral:
+		AudioSpeech, AudioTranscription, Anthropic, Gemini, GeminiEmbeddings, GeminiDecisions, Mistral:
 		return true
 	default:
 		return false
@@ -63,6 +65,7 @@ func DataPlaneProtocols() []Protocol {
 		Rerank,
 		Decisions,
 		AudioSpeech,
+		AudioTranscription,
 		Anthropic,
 		Gemini,
 		GeminiEmbeddings,
