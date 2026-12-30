@@ -35,6 +35,8 @@ type Query struct {
 	ResponsesWebsocket *execution.WebsocketCapabilities
 	// AdvisorModels 是请求里 advisor 工具声明的上游模型，需在同一分组内且被访问密钥允许。
 	AdvisorModels []string
+	// TargetFilter 非 nil 时只保留返回 true 的目标；访问密钥额度用尽后用它只留下明确免费的模型。
+	TargetFilter func(state.RouteTarget) bool
 }
 
 type Selection struct {
@@ -92,6 +94,7 @@ type normalizedQuery struct {
 	responsesWebsocket       *execution.WebsocketCapabilities
 	externalModel            *string
 	advisorModels            []string
+	targetFilter             func(state.RouteTarget) bool
 	accessKey                state.AccessKeyView
 	allowedCredentialIDs     map[uint]struct{}
 }
@@ -456,6 +459,7 @@ func normalizeQuery(query Query) normalizedQuery {
 		responsesWebsocket:       cloneWebsocketCapabilities(query.ResponsesWebsocket),
 		externalModel:            cloneString(query.ExternalModel),
 		advisorModels:            append([]string(nil), query.AdvisorModels...),
+		targetFilter:             query.TargetFilter,
 		accessKey:                query.AccessKey,
 		allowedCredentialIDs:     cloneAllowedCredentialIDs(query),
 	}

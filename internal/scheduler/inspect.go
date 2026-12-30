@@ -30,6 +30,7 @@ const (
 	ReasonCodexLiveDisabled         ReasonCode = "codex_live_disabled"
 	ReasonWebsocketDisabled         ReasonCode = "websocket_disabled"
 	ReasonGroupFiltered             ReasonCode = "group_filtered"
+	ReasonTargetFiltered            ReasonCode = "target_filtered"
 	ReasonNoAvailableGroup          ReasonCode = "no_available_group"
 	ReasonNoCredentials             ReasonCode = "no_credentials"
 	ReasonGroupWeightZero           ReasonCode = "group_weight_zero"
@@ -187,6 +188,9 @@ func evaluateTargets(
 		case !advisorModelsAllowed(snapshot.Groups[route.GroupID].Models, query):
 			decision.included = false
 			decision.reason = ReasonAdvisorModelUnavailable
+		case query.targetFilter != nil && !query.targetFilter(decision.target):
+			decision.included = false
+			decision.reason = ReasonTargetFiltered
 		}
 		if decision.included {
 			included++

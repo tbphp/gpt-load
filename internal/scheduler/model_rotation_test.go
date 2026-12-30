@@ -321,3 +321,35 @@ func TestModelRotationContinuesAfterModelChangesAndCleansDeletedGroups(t *testin
 		t.Fatalf("deleted group retained cursors: %v", got)
 	}
 }
+
+func TestTargetFilterLimitsSelectionAndCooldownToAllowedTargets(t *testing.T) {
+	snapshot, registry := modelRotationFixture(t)
+	query := modelRotationQuery()
+	query.TargetFilter = func(target state.RouteTarget) bool { return target.UpstreamModelID == "m2" }
+	if got := CandidateGroupIDsForQuery(snapshot, query); !reflect.DeepEqual(got, []uint{1}) {
+		t.Fatalf("candidate groups = %v, want only the group with an allowed target", got)
+	}
+	for range 6 {
+		selection := modelRotationPick(t, snapshot, registry, query)
+		if selection.GroupID != 1 || *selection.UpstreamModelID != "m2" {
+			t.Fatalf("selected group %d model %q, want 1/m2", selection.GroupID, *selection.UpstreamModelID)
+		}
+	}
+
+	// 只有允许的目标在冷却时，仍应报告冷却，不受其他可用目标影响。
+	now := time.Now()
+	until := now.Add(time.Hour)
+	for _, id := range []uint{1, 2} {
+		ref, _ := registry.CredentialRef(id)
+		if accepted, _ := registry.SetModelCooldown(ref, "m2", until, now); !accepted {
+			t.Fatalf("SetModelCooldown(%d) was not accepted", id)
+		}
+	}
+	iterator := New(snapshot, registry, query)
+	if _, err := iterator.Next(); !errors.Is(err, ErrExhausted) {
+		t.Fatalf("Next() error = %v, want exhausted", err)
+	}
+	if got, limited := iterator.CooldownUntil(); !limited || !got.Equal(until) {
+		t.Fatalf("CooldownUntil() = %v/%v, want %v", got, limited, until)
+	}
+}

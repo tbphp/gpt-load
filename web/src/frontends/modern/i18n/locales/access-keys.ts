@@ -53,7 +53,7 @@ export const zhCN = {
   basic: '基本信息',
   scope: '使用范围',
   limits: '费用额度',
-  limitsHint: '按估算费用累计，未定价请求不计入。',
+  limitsHint: '按估算费用累计，未定价请求不计入；用尽后仅价格明确设为 0 的模型可继续调用。',
   policy: '其他限制',
   usage: '近 7 天用量',
   requests: '请求',
@@ -206,7 +206,8 @@ export const enUS: typeof zhCN = {
   basic: 'Basic information',
   scope: 'Access scope',
   limits: 'Cost limits',
-  limitsHint: 'Counts estimated cost; unpriced requests are not counted.',
+  limitsHint:
+    'Counts estimated cost; unpriced requests are not counted. Once exhausted, only models explicitly priced at 0 stay available.',
   policy: 'Other restrictions',
   usage: 'Last 7 days',
   requests: 'Requests',
@@ -363,7 +364,8 @@ export const jaJP: typeof zhCN = {
   basic: '基本情報',
   scope: '利用範囲',
   limits: '費用上限',
-  limitsHint: '推定コストで集計し、価格なしのリクエストは計上しません。',
+  limitsHint:
+    '推定コストで集計し、価格なしのリクエストは計上しません。上限到達後は、価格を明示的に 0 に設定したモデルのみ利用できます。',
   policy: 'その他の制限',
   usage: '直近 7 日間',
   requests: 'リクエスト',
