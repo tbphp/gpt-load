@@ -26,7 +26,7 @@ import CredentialCardActions from './CredentialCardActions.vue'
 import CredentialOutcomeSummary from './CredentialOutcomeSummary.vue'
 import CredentialQuotaRows from './CredentialQuotaRows.vue'
 import CredentialPlanBadge from './CredentialPlanBadge.vue'
-import { credentialStatus, credentialTime } from './credential-presentation'
+import { credentialCardStatus, credentialTime } from './credential-presentation'
 
 const props = defineProps<{
   row: CredentialRow
@@ -47,7 +47,7 @@ defineEmits<{
 }>()
 const { t, n, locale } = useI18n()
 const now = useClock()
-const state = computed(() => credentialStatus(props.row))
+const state = computed(() => credentialCardStatus(props.row, now.value, locale.value, t))
 const rpmLabel = computed(() =>
   props.row.rpmPeakHour === undefined
     ? t('rpm.loadFailed')
@@ -180,15 +180,18 @@ useLoadingActivity(() => Boolean(props.pending))
             :disabled="disabled || row.authState !== 'ready'"
             @click="$emit('action', 'quota')"
           />
-          <AppBadge
-            class="modern-subscription-card-status"
-            :tone="state.tone"
-            variant="plain"
-            size="xs"
-            dot
-          >
-            <AppOverflowText :text="t(state.key)" />
-          </AppBadge>
+          <AppTooltip :label="state.recovery" touchable>
+            <AppBadge
+              class="modern-subscription-card-status"
+              :tone="state.tone"
+              variant="plain"
+              size="xs"
+              dot
+              :tabindex="state.recovery ? 0 : undefined"
+            >
+              <AppOverflowText :text="state.label" />
+            </AppBadge>
+          </AppTooltip>
         </div>
       </div>
       <div class="modern-subscription-card-subtitle">
@@ -273,7 +276,6 @@ useLoadingActivity(() => Boolean(props.pending))
           error ||
           (observation?.windows.length && observation.state !== 'fresh') ||
           row.modelCooldowns.length ||
-          row.cooldownUntil ||
           row.failuresInRow
         "
         class="modern-subscription-card-notices"
@@ -281,9 +283,6 @@ useLoadingActivity(() => Boolean(props.pending))
         <span v-if="error" class="modern-subscription-card-error" role="alert">{{ error }}</span>
         <span v-else-if="observation?.windows.length && observation.state !== 'fresh'">{{
           t('credentialCards.observation.' + observation.state)
-        }}</span>
-        <span v-if="row.cooldownUntil">{{
-          t('groupDetail.recoversAt', { time: credentialTime(row.cooldownUntil, locale) })
         }}</span>
         <span v-if="row.failuresInRow">{{
           t('credentialCards.consecutiveFailures', { count: n(row.failuresInRow) })

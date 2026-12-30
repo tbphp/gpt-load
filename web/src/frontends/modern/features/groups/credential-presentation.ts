@@ -1,3 +1,4 @@
+import { formatRemainingDuration } from '@modern/components/ui/format'
 import { dateFormatter } from '@modern/components/ui/intl-formatters'
 import type { CredentialRow } from '@modern/api/group-detail'
 import type { CredentialQuota } from '@modern/api/credential-observation'
@@ -29,6 +30,24 @@ export function credentialTime(value: number | null | undefined, locale: string)
       }).format(value)
     : '—'
 }
+
+export function credentialCardStatus(
+  row: CredentialRow,
+  now: number,
+  locale: string,
+  t: (key: string, values?: Record<string, string>) => string,
+): { label: string; tone: SemanticTone; recovery?: string } {
+  const { key, tone } = credentialStatus(row)
+  const label = t(key)
+  const until = row.cooldownUntil
+  if (row.state !== 'cooldown' || !until || until <= now) return { label, tone }
+  return {
+    label: `${label} · ${formatRemainingDuration(until - now, locale)}`,
+    tone,
+    recovery: t('groupDetail.recoversAt', { time: credentialTime(until, locale) }),
+  }
+}
+
 export function quotaCycleTime(value: number | null | undefined): string {
   if (!value || !Number.isSafeInteger(value)) return '—'
   const date = new Date(value)
