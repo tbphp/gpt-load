@@ -1,3 +1,4 @@
+import { formatRemainingDuration } from '@modern/components/ui/format'
 import { dateFormatter } from '@modern/components/ui/intl-formatters'
 import type { CredentialRow } from '@modern/api/group-detail'
 import type { CredentialQuota } from '@modern/api/credential-observation'
@@ -30,23 +31,23 @@ export function credentialTime(value: number | null | undefined, locale: string)
     : '—'
 }
 
-export function credentialCooldownDuration(
-  value: number | null | undefined,
+export function credentialCardStatus(
+  row: CredentialRow,
   now: number,
   locale: string,
-): string | undefined {
-  if (!value || !Number.isSafeInteger(value) || value <= now) return undefined
-  const seconds = Math.ceil((value - now) / 1000)
-  const language = locale.toLowerCase()
-  const isChinese = language.startsWith('zh')
-  const isJapanese = language.startsWith('ja')
-  const unit = (amount: number, zh: string, ja: string, en: string) =>
-    String(amount) + (isChinese ? zh : isJapanese ? ja : en)
-  if (seconds < 120) return unit(seconds, '秒', '秒', 's')
-  if (seconds < 60 * 60) return unit(Math.ceil(seconds / 60), '分钟', '分', 'm')
-  if (seconds < 24 * 60 * 60) return unit(Math.ceil(seconds / (60 * 60)), '小时', '時間', 'h')
-  return unit(Math.ceil(seconds / (24 * 60 * 60)), '天', '日', 'd')
+  t: (key: string, values?: Record<string, string>) => string,
+): { label: string; tone: SemanticTone; recovery?: string } {
+  const { key, tone } = credentialStatus(row)
+  const label = t(key)
+  const until = row.cooldownUntil
+  if (row.state !== 'cooldown' || !until || until <= now) return { label, tone }
+  return {
+    label: `${label} · ${formatRemainingDuration(until - now, locale)}`,
+    tone,
+    recovery: t('groupDetail.recoversAt', { time: credentialTime(until, locale) }),
+  }
 }
+
 export function quotaCycleTime(value: number | null | undefined): string {
   if (!value || !Number.isSafeInteger(value)) return '—'
   const date = new Date(value)
