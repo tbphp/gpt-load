@@ -100,6 +100,7 @@ export async function getGroupChannels(
       'audio_speech',
       'mistral_ocr',
       'mistral_fim',
+      'audio_transcription',
       'mistral_audio_transcription',
       'mistral_moderation',
       'mistral_chat_moderation',

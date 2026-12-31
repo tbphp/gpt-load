@@ -48,6 +48,7 @@ const (
 	OperationRerank                       Operation = "rerank"
 	OperationDecisionsCreate              Operation = "decisions_create"
 	OperationAudioSpeech                  Operation = "audio_speech"
+	OperationAudioTranscription           Operation = "audio_transcription"
 	OperationMistralOCR                   Operation = "mistral_ocr"
 	OperationMistralFIM                   Operation = "mistral_fim"
 	OperationMistralAudioTranscription    Operation = "mistral_audio_transcription"
@@ -80,7 +81,7 @@ func (o Operation) Valid() bool {
 		OperationLiveCall,
 		OperationRerank,
 		OperationDecisionsCreate,
-		OperationAudioSpeech,
+		OperationAudioSpeech, OperationAudioTranscription,
 		OperationMistralOCR,
 		OperationMistralFIM,
 		OperationMistralAudioTranscription,
@@ -115,7 +116,7 @@ const (
 func (o Operation) ReplayPolicy() ReplayPolicy {
 	switch o {
 	case OperationImagesGenerate, OperationImagesEdit, OperationEmbeddingsCreate, OperationRerank, OperationDecisionsCreate, OperationLiveCall,
-		OperationAudioSpeech, OperationMistralOCR, OperationMistralFIM, OperationMistralAudioTranscription,
+		OperationAudioSpeech, OperationAudioTranscription, OperationMistralOCR, OperationMistralFIM, OperationMistralAudioTranscription,
 		OperationMistralModeration, OperationMistralChatModeration, OperationMistralClassification,
 		OperationMistralRealtimeTranscription:
 		return ReplayPolicyRequireRejectedBeforeProcessing

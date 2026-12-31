@@ -42,6 +42,12 @@ func TestAudioSpeechGatewayStreamsBeforeCompletion(t *testing.T) {
 			last:    "data: {\"type\":\"speech.audio.done\",\"usage\":{\"input_tokens\":3,\"output_tokens\":8,\"total_tokens\":11}}\n\n",
 		},
 		{
+			name: "compatible", channelID: channel.OpenAICompatible, basePath: "/v1",
+			request: `{"model":"public","input":"hello","voice":"alloy","stream_format":"sse"}`,
+			first:   "data: {\"type\":\"speech.audio.delta\",\"audio\":\"aGVsbG8=\"}\n\n",
+			last:    "data: {\"type\":\"speech.audio.done\",\"usage\":{\"input_tokens\":3,\"output_tokens\":8,\"total_tokens\":11}}\n\n",
+		},
+		{
 			name: "mistral", channelID: channel.Mistral, basePath: "/v1",
 			request: `{"model":"public","input":"hello","voice_id":"gb_jane_neutral","stream":true}`,
 			first:   "event: speech.audio.delta\ndata: {\"audio_data\":\"aGVsbG8=\"}\n\n",

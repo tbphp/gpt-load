@@ -540,8 +540,8 @@ func (r *Runtime) prepare(spec execution.AttemptSpec, stream bool) (preparedAtte
 	if spec.ClientProtocol == protocol.Decisions || spec.ClientProtocol == protocol.GeminiDecisions || spec.ClientProtocol == protocol.OpenAIDecisions {
 		return prepareDecisions(spec, resolved, provider, directKey, secrets)
 	}
-	if spec.ClientProtocol == protocol.AudioSpeech {
-		return prepareAudioSpeech(spec, resolved, provider, directKey, secrets, stream)
+	if spec.ClientProtocol == protocol.AudioSpeech || spec.ClientProtocol == protocol.AudioTranscription {
+		return prepareAudio(spec, resolved, provider, directKey, secrets, stream)
 	}
 	if spec.ClientProtocol == protocol.Mistral {
 		return prepareMistral(spec, resolved, provider, directKey, secrets)
@@ -1124,6 +1124,9 @@ func supportedRequestShape(spec execution.AttemptSpec, stream bool) bool {
 	case protocol.OpenAIDecisions:
 		return !stream && (spec.RouteMode == execution.RouteNative || spec.RouteMode == execution.RouteConverted) &&
 			spec.Operation == execution.OperationDecisionsCreate && spec.Method == http.MethodPost && spec.Path == "/v1/decisions"
+	case protocol.AudioTranscription:
+		return !stream && spec.RouteMode == execution.RouteNative && spec.Operation == execution.OperationAudioTranscription &&
+			spec.Method == http.MethodPost && spec.Path == "/v1/audio/transcriptions"
 	case protocol.AudioSpeech:
 		return audioSpeechRequestShape(spec)
 	case protocol.Mistral:

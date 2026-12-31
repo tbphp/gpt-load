@@ -138,6 +138,7 @@ When working over SSH or from a remote browser, the browser's `localhost` may no
 | OpenAI Decisions        | `POST /v1/decisions`                                               |
 | Rerank                  | `POST /v1/rerank`                                                  |
 | Audio Speech            | `POST /v1/audio/speech`                                            |
+| Audio Transcription     | `POST /v1/audio/transcriptions`                                    |
 | Mistral native          | `/v1/ocr`, `/v1/audio/transcriptions` |
 | Anthropic Messages      | `POST /v1/messages`                                                |
 | Gemini                  | `/v1beta/models/...`                                               |

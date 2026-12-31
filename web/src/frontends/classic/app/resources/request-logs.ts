@@ -64,6 +64,7 @@ export type RequestLogOperation =
   | 'audio_speech'
   | 'mistral_ocr'
   | 'mistral_fim'
+  | 'audio_transcription'
   | 'mistral_audio_transcription'
   | 'mistral_audio_speech'
   | 'mistral_moderation'
@@ -321,6 +322,7 @@ const operations = [
   'audio_speech',
   'mistral_ocr',
   'mistral_fim',
+  'audio_transcription',
   'mistral_audio_transcription',
   'mistral_audio_speech',
   'mistral_moderation',

@@ -192,7 +192,7 @@ func (recorder *requestRecorder) freezeSensitiveInputErrorSummaries() {
 			recorder.protocol != protocol.Rerank &&
 			recorder.protocol != protocol.Decisions && recorder.protocol != protocol.GeminiDecisions &&
 			recorder.protocol != protocol.OpenAIDecisions &&
-			recorder.protocol != protocol.AudioSpeech &&
+			recorder.protocol != protocol.AudioSpeech && recorder.protocol != protocol.AudioTranscription &&
 			recorder.protocol != protocol.Mistral) {
 		return
 	}

@@ -40,6 +40,13 @@ func TestAudioSpeechGatewayKeepsEachChannelNativeFormat(t *testing.T) {
 		calls         int64
 	}{
 		{
+			name: "compatible binary", channelID: channel.OpenAICompatible, basePath: "/v1", upstreamPath: "/v1/audio/speech",
+			body:          `{"model":"public","input":"hello","voice":"speaker","speed":1.2}`,
+			upstreamModel: "custom-tts", upstreamField: `"speed":1.2`,
+			contentType: "audio/wav", upstream: []byte("RIFF"), want: []string{"RIFF"},
+			filters: speechOnly, status: http.StatusOK, calls: 1,
+		},
+		{
 			name: "openai binary", channelID: channel.OpenAI, upstreamPath: "/v1/audio/speech",
 			body:          `{"model":"public","input":"hello","voice":"alloy","response_format":"mp3"}`,
 			upstreamModel: "gpt-4o-mini-tts", upstreamField: `"voice":"alloy"`,

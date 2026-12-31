@@ -36,6 +36,7 @@ func OpenAI() spec.Module {
 			},
 			Routes: []spec.Route{
 				spec.NewRoute(protocol.AudioSpeech, execution.OperationAudioSpeech, execution.RouteNative),
+				spec.NewRoute(protocol.AudioTranscription, execution.OperationAudioTranscription, execution.RouteNative),
 				spec.NewRoute(protocol.OpenAICompletions, execution.OperationChatCompletion, execution.RouteNative),
 				spec.NewRoute(protocol.OpenAIEmbeddings, execution.OperationEmbeddingsCreate, execution.RouteNative),
 				spec.NewRoute(protocol.OpenAIEmbeddings, execution.OperationProbe, execution.RouteNative),

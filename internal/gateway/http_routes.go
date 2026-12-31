@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gpt-load/internal/platform/httproute"
+	"gpt-load/internal/protocol"
 	"gpt-load/internal/state"
 )
 
@@ -110,6 +111,14 @@ func (handler *Handler) authenticateDataPlaneRequest(ginContext *gin.Context) {
 		_ = handler.writeReason(ginContext, reasonInvalidAccessKey)
 		ginContext.Abort()
 		return
+	}
+
+	// 旧密钥只允许 Mistral 协议时仍走原有转写路由，避免扩大到其他渠道。
+	if requestContext.selectedRoute.Protocol == protocol.AudioTranscription {
+		_, shared := accessKey.Filters.Protocols[protocol.AudioTranscription]
+		if _, old := accessKey.Filters.Protocols[protocol.Mistral]; old && !shared {
+			requestContext.selectedRoute.Protocol = protocol.Mistral
+		}
 	}
 
 	requestContext.snapshot = snapshot

@@ -18,9 +18,8 @@ import (
 	"gpt-load/internal/protocol"
 )
 
-// prepareAudioSpeech rewrites the speech model and builds the passthrough
-// attempt. Each channel keeps its own voice fields and response format.
-func prepareAudioSpeech(
+// prepareAudio 只改写模型别名，保留音频文件、原生字段与响应格式。
+func prepareAudio(
 	spec execution.AttemptSpec,
 	resolved channel.ResolvedTarget,
 	provider schemas.ModelProvider,
@@ -28,46 +27,56 @@ func prepareAudioSpeech(
 	secrets []string,
 	stream bool,
 ) (preparedAttempt, *execution.AttemptResult) {
-	request, err := dialect.NewAudioSpeech().RewriteRequestModel(&dialect.ParsedRequest{
+	var rewriter dialect.ModelRewriter = dialect.NewAudioSpeech()
+	if spec.ClientProtocol == protocol.AudioTranscription {
+		rewriter = dialect.NewAudioTranscription()
+	}
+	request, err := rewriter.RewriteRequestModel(&dialect.ParsedRequest{
 		Method: spec.Method, Path: spec.Path, RawQuery: spec.RawQuery,
 		Header: spec.Header.Clone(), Body: bytes.Clone(spec.Body),
 	}, spec.UpstreamModel)
 	if err != nil {
-		failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid audio speech request body")
+		failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid audio request body")
 		failure.Error.OriginHint = execution.ErrorOriginClient
 		failure.Error.ScopeHint = execution.ErrorScopeRequest
 		return preparedAttempt{}, &failure
 	}
-	var options struct {
-		Stream       bool   `json:"stream"`
-		StreamFormat string `json:"stream_format"`
+	if spec.ClientProtocol == protocol.AudioSpeech {
+		var options struct {
+			Stream       bool   `json:"stream"`
+			StreamFormat string `json:"stream_format"`
+		}
+		if err := json.Unmarshal(request.Body, &options); err != nil {
+			failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid audio speech streaming options")
+			return preparedAttempt{}, &failure
+		}
+		// 只接受所选渠道的原生开关，不在 OpenAI 与 Mistral 格式之间转换。
+		upstreamStream := false
+		switch resolved.ProviderKind {
+		case channel.ProviderOpenAI:
+			upstreamStream = options.StreamFormat == "sse"
+		case channel.ProviderOpenAICompatible:
+			if resolved.ChannelID == channel.OpenAICompatible {
+				upstreamStream = options.StreamFormat == "sse"
+			} else {
+				upstreamStream = options.Stream
+			}
+		}
+		if stream != upstreamStream {
+			failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "audio speech streaming requires the channel's native streaming option")
+			failure.Error.OriginHint = execution.ErrorOriginClient
+			failure.Error.ScopeHint = execution.ErrorScopeRequest
+			return preparedAttempt{}, &failure
+		}
 	}
-	if err := json.Unmarshal(request.Body, &options); err != nil {
-		failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid audio speech streaming options")
-		return preparedAttempt{}, &failure
-	}
-	// 只接受所选渠道的原生开关，不在 OpenAI 与 Mistral 格式之间转换。
-	upstreamStream := false
-	switch resolved.ProviderKind {
-	case channel.ProviderOpenAI:
-		upstreamStream = options.StreamFormat == "sse"
-	case channel.ProviderOpenAICompatible:
-		upstreamStream = options.Stream
-	}
-	if stream != upstreamStream {
-		failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "audio speech streaming requires the channel's native streaming option")
-		failure.Error.OriginHint = execution.ErrorOriginClient
-		failure.Error.ScopeHint = execution.ErrorScopeRequest
-		return preparedAttempt{}, &failure
-	}
-	upstreamURL, path, err := audioSpeechTarget(resolved, spec.Path)
+	upstreamURL, path, err := audioTarget(resolved, spec.Path)
 	if err != nil {
-		failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid audio speech target")
+		failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid audio target")
 		return preparedAttempt{}, &failure
 	}
 	return preparedAttempt{
-		provider: provider, mode: channel.RouteNative, upstreamProtocol: protocol.AudioSpeech,
-		clientProtocol: protocol.AudioSpeech, directKey: directKey, secrets: secrets,
+		provider: provider, mode: channel.RouteNative, upstreamProtocol: spec.ClientProtocol,
+		clientProtocol: spec.ClientProtocol, directKey: directKey, secrets: secrets,
 		passthrough: &schemas.BifrostPassthroughRequest{
 			Provider: provider, Model: spec.UpstreamModel, Method: spec.Method,
 			Path: path, UpstreamURL: upstreamURL, RawQuery: safeAttemptQuery(spec),
@@ -76,10 +85,10 @@ func prepareAudioSpeech(
 	}, nil
 }
 
-// audioSpeechTarget maps the speech path onto the channel base URL.
+// audioTarget maps the audio path onto the channel base URL.
 // OpenAI and OpenRouter bases follow their SDKs and omit /v1;
 // OpenAI-compatible bases such as Mistral already include that prefix.
-func audioSpeechTarget(resolved channel.ResolvedTarget, clientPath string) (string, string, error) {
+func audioTarget(resolved channel.ResolvedTarget, clientPath string) (string, string, error) {
 	baseURL, configured, err := targetBaseURL(resolved.TargetConfig)
 	if err != nil {
 		return "", "", err
@@ -94,7 +103,7 @@ func audioSpeechTarget(resolved channel.ResolvedTarget, clientPath string) (stri
 		return baseURL, clientPath, nil
 	}
 	if !configured {
-		return "", "", fmt.Errorf("audio speech base URL is required")
+		return "", "", fmt.Errorf("audio base URL is required")
 	}
 	path, err := dialect.MistralUpstreamPath(clientPath)
 	if err != nil {

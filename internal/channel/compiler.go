@@ -498,6 +498,9 @@ func containsRouteMode(modes []execution.RouteMode, want execution.RouteMode) bo
 }
 
 func validProtocolOperation(clientProtocol protocol.Protocol, operation execution.Operation) bool {
+	if clientProtocol == protocol.AudioTranscription || operation == execution.OperationAudioTranscription {
+		return clientProtocol == protocol.AudioTranscription && operation == execution.OperationAudioTranscription
+	}
 	if clientProtocol == protocol.CodexLive {
 		return operation == execution.OperationLiveCall
 	}

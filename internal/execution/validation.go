@@ -329,6 +329,7 @@ func operationRequiresModel(operation Operation) bool {
 		operation == OperationRerank ||
 		operation == OperationDecisionsCreate ||
 		operation == OperationAudioSpeech ||
+		operation == OperationAudioTranscription ||
 		operation == OperationMistralOCR ||
 		operation == OperationMistralFIM ||
 		operation == OperationMistralAudioTranscription ||
