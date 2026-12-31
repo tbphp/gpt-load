@@ -60,8 +60,8 @@ func Extract(value protocol.Protocol, body []byte) (TaskState, string) {
 		}
 	}
 	readContent := func(role string, content any) (bool, bool, int) {
-		text, tools, nonText := contentText(content)
-		state.InputFeatures.HasNonTextContent = state.InputFeatures.HasNonTextContent || nonText
+		text, tools, nonText, toolNonText := contentText(content)
+		state.InputFeatures.HasNonTextContent = state.InputFeatures.HasNonTextContent || nonText || toolNonText
 		before := len(messages)
 		kind := "message"
 		if role == "tool" {
@@ -115,7 +115,7 @@ func Extract(value protocol.Protocol, body []byte) (TaskState, string) {
 				kind, _ := message["type"].(string)
 				if kind == "function_call_output" || kind == "custom_tool_call_output" {
 					state.InputFeatures.HasTools = true
-					text, _, _ := contentText(message["output"])
+					text, _, _, _ := contentText(message["output"])
 					add("tool", "tool_result", text)
 					state.ExecutionPhase = ExecutionPhaseToolContinuation
 					continue
@@ -388,19 +388,20 @@ func fitTextMessage(message TextMessage, budget int) (TextMessage, bool) {
 
 func array(value any) []any { result, _ := value.([]any); return result }
 
-func contentText(value any) (string, []string, bool) {
+// 工具结果中的附件单独返回，不能把工具续写误判为新的用户任务。
+func contentText(value any) (string, []string, bool, bool) {
 	if text, ok := value.(string); ok {
-		return text, nil, false
+		return text, nil, false, false
 	}
 	var texts, tools []string
-	nonText := false
+	nonText, toolNonText := false, false
 	for _, item := range array(value) {
 		part, _ := item.(map[string]any)
 		kind, _ := part["type"].(string)
 		if kind == "tool_result" {
-			text, _, attachment := contentText(part["content"])
+			text, _, attachment, nestedAttachment := contentText(part["content"])
 			tools = append(tools, text)
-			nonText = nonText || attachment
+			toolNonText = toolNonText || attachment || nestedAttachment
 			continue
 		}
 		if result, ok := part["functionResponse"].(map[string]any); ok {
@@ -423,7 +424,7 @@ func contentText(value any) (string, []string, bool) {
 		}
 		nonText = true
 	}
-	return strings.Join(texts, "\n"), tools, nonText
+	return strings.Join(texts, "\n"), tools, nonText, toolNonText
 }
 
 func size(value any) int { encoded, _ := json.Marshal(value); return len(encoded) }
