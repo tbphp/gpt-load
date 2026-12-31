@@ -25,6 +25,16 @@ type ExecutionAttempt struct {
 // JudgeExecution decides the complete GPT-Load retry and runtime effect for one
 // executor result.
 func JudgeExecution(attempt ExecutionAttempt, decisionContext DecisionContext) Decision {
+	// Poll failures describe an already accepted task. Keep health effects, but
+	// never let a status rule, refresh or transport retry resubmit the original POST.
+	result := judgeExecution(attempt, decisionContext)
+	if attempt.Evidence != nil && attempt.Evidence.ReplaySafety == execution.ReplaySafetyAccepted {
+		result.Retry = RetryNone
+	}
+	return result
+}
+
+func judgeExecution(attempt ExecutionAttempt, decisionContext DecisionContext) Decision {
 	decisionContext = normalizeDecisionContext(decisionContext)
 	if errors.Is(attempt.DownstreamErr, context.Canceled) ||
 		errors.Is(attempt.DownstreamErr, context.DeadlineExceeded) {

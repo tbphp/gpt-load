@@ -389,7 +389,7 @@ func supports(clientProtocol protocol.Protocol, operation execution.Operation) b
 	case protocol.OpenAIResponses:
 		return operation == execution.OperationResponsesCreate
 	case protocol.OpenAIImages:
-		return operation == execution.OperationImagesGenerate
+		return operation == execution.OperationImagesGenerate || operation == execution.OperationVideosGenerate
 	case protocol.Rerank:
 		return operation == execution.OperationRerank
 	case protocol.Decisions, protocol.GeminiDecisions, protocol.OpenAIDecisions:

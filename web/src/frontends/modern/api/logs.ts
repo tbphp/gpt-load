@@ -18,6 +18,7 @@ export const logOperations = [
   'responses_passthrough',
   'web_search',
   'images_generate',
+  'videos_generate',
   'images_edit',
   'embeddings_create',
   'rerank',

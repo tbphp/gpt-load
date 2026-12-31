@@ -70,6 +70,16 @@ func TestDataPlaneEndpointCatalogDeclaresCompleteHTTPRoutes(t *testing.T) {
 			path:    "/v1/responses/*resource_path",
 		},
 		{
+			name:    "data.openai.videos.status",
+			methods: []string{http.MethodGet},
+			path:    "/v1/videos/:request_id",
+		},
+		{
+			name:    "data.openai.videos.generations",
+			methods: []string{http.MethodPost},
+			path:    "/v1/videos/generations",
+		},
+		{
 			name:    "data.openai.images.generations",
 			methods: []string{http.MethodPost},
 			path:    "/v1/images/generations",
@@ -251,6 +261,12 @@ func TestDataPlaneEndpointCatalogResolvesProtocolAndKind(t *testing.T) {
 			name: "Responses nested extension", endpoint: "data.openai.responses.resource",
 			method: http.MethodPatch, path: "/v1/responses/vendor-extension/nested",
 			want:      route{Protocol: protocol.OpenAIResponses, Kind: endpointForward},
+			validPath: true,
+		},
+		{
+			name: "Video generation", endpoint: "data.openai.videos.generations",
+			method: http.MethodPost, path: "/v1/videos/generations",
+			want:      route{Protocol: protocol.OpenAIImages, Kind: endpointForward},
 			validPath: true,
 		},
 		{

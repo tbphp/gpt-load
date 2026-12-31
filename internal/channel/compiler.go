@@ -522,7 +522,7 @@ func validProtocolOperation(clientProtocol protocol.Protocol, operation executio
 		execution.OperationWebSearch,
 		execution.OperationResponsesPassthrough:
 		return clientProtocol == protocol.OpenAIResponses
-	case execution.OperationImagesGenerate,
+	case execution.OperationImagesGenerate, execution.OperationVideosGenerate,
 		execution.OperationImagesEdit:
 		return clientProtocol == protocol.OpenAIImages
 	case execution.OperationRerank:

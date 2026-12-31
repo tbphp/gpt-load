@@ -21,3 +21,10 @@ func grokAPIOptions(ctx context.Context, apiRoot string) (cpaembedded.GrokOption
 	options.BillingMonthlyURL = endpoints.BillingMonthlyURL
 	return options, nil
 }
+
+// MediaBase keeps custom roots intact. OAuth media uses xAI's media API by default.
+func MediaBase(root string) (string, error) {
+	return cpaembedded.ResolveAPIEndpoint(root, "https://api.x.ai/v1")
+}
+
+const MediaClientVersion = cpaembedded.GrokClientVersion

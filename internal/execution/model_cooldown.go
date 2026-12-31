@@ -4,7 +4,7 @@ package execution
 func (o Operation) UsesModelCooldown() bool {
 	switch o {
 	case OperationChatCompletion, OperationResponsesCreate, OperationResponsesCompact,
-		OperationImagesGenerate, OperationImagesEdit, OperationEmbeddingsCreate, OperationRerank,
+		OperationImagesGenerate, OperationVideosGenerate, OperationImagesEdit, OperationEmbeddingsCreate, OperationRerank,
 		OperationDecisionsCreate, OperationAudioSpeech, OperationMistralOCR, OperationMistralFIM,
 		OperationMistralAudioTranscription,
 		OperationMistralModeration, OperationMistralChatModeration, OperationMistralClassification,

@@ -323,6 +323,7 @@ func operationRequiresModel(operation Operation) bool {
 		operation == OperationWebSearch ||
 		operation == OperationCountTokens ||
 		operation == OperationImagesGenerate ||
+		operation == OperationVideosGenerate ||
 		operation == OperationImagesEdit ||
 		operation == OperationEmbeddingsCreate ||
 		operation == OperationLiveCall ||

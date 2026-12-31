@@ -703,6 +703,8 @@ func canonicalCPAImagesRequestPath(spec execution.AttemptSpec) (string, error) {
 	}
 	expected := ""
 	switch spec.Operation {
+	case execution.OperationVideosGenerate:
+		expected = "/v1/videos/generations"
 	case execution.OperationImagesGenerate:
 		expected = "/v1/images/generations"
 	case execution.OperationImagesEdit:
@@ -779,7 +781,7 @@ func unaryExecutionError(
 ) execution.AttemptResult {
 	status, evidence := provider.ClassifyError(ctx, err, credential)
 	dispatchState := execution.DispatchMaybeSent
-	if status == 0 && (evidence == nil || evidence.StatusCode == 0) &&
+	if status == 0 && (evidence == nil || (evidence.StatusCode == 0 && evidence.ReplaySafety != execution.ReplaySafetyAccepted)) &&
 		definitelyNotSentNetworkError(err) {
 		dispatchState = execution.DispatchNotSent
 	}

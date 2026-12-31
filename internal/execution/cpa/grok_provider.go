@@ -36,6 +36,9 @@ func (*grokProviderBridge) ValidateRouteCapability(route channel.RouteDescriptor
 		(route.Operation == execution.OperationResponsesCreate ||
 			route.Operation == execution.OperationResponsesInputTokens) &&
 		route.RouteMode == execution.RouteNative
+	if route.ClientProtocol == protocol.OpenAIImages {
+		valid = route.RouteMode == execution.RouteNative && (route.Operation == execution.OperationImagesGenerate || route.Operation == execution.OperationImagesEdit || route.Operation == execution.OperationVideosGenerate)
+	}
 	if route.ClientProtocol == protocol.OpenAICompletions {
 		valid = route.Operation == execution.OperationChatCompletion && route.RouteMode == execution.RouteConverted
 	}
@@ -67,6 +70,9 @@ func (bridge *grokProviderBridge) Execute(
 	if !ok || bridge == nil || bridge.executor == nil {
 		return providerResponse{}, errors.New("Grok provider bridge credential mismatch")
 	}
+	if request.Format == "openai-image" {
+		return executeGrokMedia(ctx, value.value, request)
+	}
 	response, err := bridge.executor.Execute(ctx, credentialID, value.value, grokRequest(request, credentialID))
 	return providerResponse{
 		Payload: append([]byte(nil), response.Payload...), Headers: response.Headers.Clone(),
@@ -85,6 +91,9 @@ func (bridge *grokProviderBridge) ExecuteStream(
 	value, ok := credential.(grokProviderCredential)
 	if !ok || bridge == nil || bridge.executor == nil {
 		return nil, errors.New("Grok provider bridge credential mismatch")
+	}
+	if request.Format == "openai-image" {
+		return nil, mediaStatus(400)
 	}
 	response, err := bridge.executor.ExecuteStream(ctx, credentialID, value.value, grokRequest(request, credentialID))
 	if response == nil {
@@ -248,6 +257,11 @@ func (*grokProviderBridge) ClassifyError(
 		evidence.Summary = safeErrorSummary(ctx, err, status, credential.redactionValues())
 	}
 	annotateProviderErrorEvidence(evidence, err)
+	var pollErr grokPollError
+	if errors.As(err, &pollErr) {
+		evidence.ReplaySafety = execution.ReplaySafetyAccepted
+		evidence.StatusRejection = false
+	}
 	if status == http.StatusTooManyRequests && strings.Contains(strings.ToLower(code), "free-usage-exhausted") {
 		evidence.ScopeHint = execution.ErrorScopeCredential
 	}
@@ -256,6 +270,8 @@ func (*grokProviderBridge) ClassifyError(
 
 func grokProviderErrorSummary(status int, code string) string {
 	switch {
+	case code == "imagine:content-moderated":
+		return "Grok rejected generated media during content moderation"
 	case status == http.StatusUnauthorized:
 		return "Grok authorization was rejected"
 	case status == http.StatusForbidden:

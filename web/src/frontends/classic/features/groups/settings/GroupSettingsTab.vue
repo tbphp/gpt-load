@@ -129,6 +129,7 @@ const parameterOverrideOperations = new Set([
   'chat_completion',
   'responses_create',
   'images_generate',
+  'videos_generate',
   'embeddings_create',
   'rerank',
   'decisions_create',

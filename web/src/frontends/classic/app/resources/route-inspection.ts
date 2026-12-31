@@ -63,6 +63,7 @@ export type RouteInspectOperation =
   | 'count_tokens'
   | 'responses_passthrough'
   | 'images_generate'
+  | 'videos_generate'
   | 'images_edit'
   | 'embeddings_create'
   | 'rerank'
@@ -136,6 +137,7 @@ export const routeInspectOperations = [
   'count_tokens',
   'responses_passthrough',
   'images_generate',
+  'videos_generate',
   'images_edit',
   'embeddings_create',
   'rerank',
