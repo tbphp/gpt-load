@@ -165,11 +165,8 @@ func errorUsageEvidence(bifrostError *schemas.BifrostError, previous *execution.
 }
 
 func openAIResponseModel(body []byte, fallback string) string {
-	var response struct {
-		Model string `json:"model"`
-	}
-	if err := json.Unmarshal(body, &response); err == nil && strings.TrimSpace(response.Model) != "" {
-		return response.Model
+	if model, ok, err := dialect.ExtractTopLevelJSONString(body, "model"); err == nil && ok && strings.TrimSpace(model) != "" {
+		return model
 	}
 	return fallback
 }

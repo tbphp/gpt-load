@@ -130,8 +130,8 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 	downstreamPlain := safePlain
 	if !nativeSearch && needsModelRewrite(input) {
 		rewriteModel := true
-		if embeddingsProtocol(input.ClientProtocol) {
-			if required, valid := embeddingsResponseModelRewriteRequired(
+		if embeddingsProtocol(input.ClientProtocol) || input.ClientProtocol == protocol.OpenAIImages {
+			if required, valid := opaqueResponseModelRewriteRequired(
 				safePlain,
 				input.ExternalModel,
 			); valid {
@@ -226,7 +226,7 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 	}
 
 	downstream := downstreamPlain
-	if !embeddingsProtocol(input.ClientProtocol) {
+	if !embeddingsProtocol(input.ClientProtocol) && input.ClientProtocol != protocol.OpenAIImages {
 		downstream = bytes.Clone(downstreamPlain)
 	}
 	return preparedSuccessRepresentation{
@@ -238,20 +238,13 @@ func (forwarder *responseProcessor) prepareSuccessRepresentation(
 	}, nil
 }
 
-func embeddingsResponseModelRewriteRequired(body []byte, model string) (bool, bool) {
-	var envelope struct {
-		Model json.RawMessage `json:"model"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
+func opaqueResponseModelRewriteRequired(body []byte, model string) (bool, bool) {
+	current, present, err := dialect.ExtractTopLevelJSONString(body, "model")
+	if err != nil {
 		return false, false
 	}
-	raw := bytes.TrimSpace(envelope.Model)
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+	if !present {
 		return false, true
-	}
-	var current string
-	if err := json.Unmarshal(raw, &current); err != nil {
-		return false, false
 	}
 	return current != model, true
 }
@@ -860,17 +853,13 @@ func imagesCredentialLiteralsRemain(body []byte, secrets []string) bool {
 		return false
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
+	matched, valid := dialect.ScanImagesJSONStrings(body, func(value string) bool {
+		return credentialLiteralRemains(value, replacers.residual)
+	})
+	if !valid {
 		return credentialLiteralRemains(string(body), replacers.residual)
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return credentialLiteralRemains(string(body), replacers.residual)
-	}
-	return imagesJSONCredentialLiteralsRemain(value, replacers.residual)
+	return matched
 }
 
 func embeddingsCredentialLiteralsRemain(body []byte, secrets []string) bool {
@@ -1030,31 +1019,6 @@ func scanEmbeddingsCredentialValue(
 		return false, fmt.Errorf("unexpected JSON token")
 	}
 	return false, nil
-}
-
-func imagesJSONCredentialLiteralsRemain(value any, residual *strings.Replacer) bool {
-	switch typed := value.(type) {
-	case string:
-		return credentialLiteralRemains(typed, residual)
-	case []any:
-		for _, item := range typed {
-			if imagesJSONCredentialLiteralsRemain(item, residual) {
-				return true
-			}
-		}
-	case map[string]any:
-		for key, item := range typed {
-			if key == "b64_json" {
-				if _, isString := item.(string); isString {
-					continue
-				}
-			}
-			if imagesJSONCredentialLiteralsRemain(item, residual) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func jsonCredentialLiteralsRemain(value any, residual *strings.Replacer) bool {

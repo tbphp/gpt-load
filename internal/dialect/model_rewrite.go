@@ -183,14 +183,36 @@ func rewriteJSONRequestModel(req *ParsedRequest, model, protocolName string) (*P
 }
 
 func rewriteOptionalJSONField(body []byte, field, model string) ([]byte, error) {
-	object, err := decodeJSONObject(body)
-	if err != nil {
+	var valStart, valEnd int
+	var count int
+	if err := scanTopLevelJSONObject(body, func(keyRaw []byte, keyHasEscape bool, start, end int) error {
+		if jsonKeyMatches(keyRaw, keyHasEscape, field) {
+			count++
+			valStart, valEnd = start, end
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	if _, exists := object[field]; !exists {
+	if count == 0 {
 		return bytes.Clone(body), nil
 	}
-	return marshalRewrittenField(object, field, model)
+	if count > 1 {
+		object, err := decodeJSONObject(body)
+		if err != nil {
+			return nil, err
+		}
+		return marshalRewrittenField(object, field, model)
+	}
+	encodedModel, err := json.Marshal(model)
+	if err != nil {
+		return nil, fmt.Errorf("encode rewritten model: %w", err)
+	}
+	out := make([]byte, 0, len(body)-(valEnd-valStart)+len(encodedModel))
+	out = append(out, body[:valStart]...)
+	out = append(out, encodedModel...)
+	out = append(out, body[valEnd:]...)
+	return out, nil
 }
 
 func marshalRewrittenField(object map[string]json.RawMessage, field, model string) ([]byte, error) {
