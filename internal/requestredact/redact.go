@@ -68,6 +68,8 @@ type TokenCipher interface {
 	EncryptToken(string) (string, error)
 	TokenCandidateEnd(string, int) (int, bool)
 	ValidTokenAt(string, int) (int, bool)
+	// TokenCandidateAuthEnd 是 ValidTokenAt 实际检查的有界范围，用来在不认证的前提下累计工作量预算。
+	TokenCandidateAuthEnd(string, int) int
 }
 
 func Decode(raw []byte) ([]Rule, error) {
@@ -214,13 +216,18 @@ func authenticatedTokenSpans(value string, cipher TokenCipher) ([]tokenSpan, err
 			scan = start + len(tokenPrefix)
 			continue
 		}
-		if candidateEnd <= start || candidateEnd > len(value) || candidateEnd-start > remaining {
+		authEnd := cipher.TokenCandidateAuthEnd(value, start)
+		if candidateEnd <= start || candidateEnd > len(value) || authEnd <= start || authEnd > candidateEnd || authEnd-start > remaining {
 			return nil, ErrContent
 		}
-		remaining -= candidateEnd - start
+		// 只按实际认证检查到的范围扣减预算；认证后的扫描从该位置继续，
+		// 各候选的认证区间互不重叠，累计不会超过原文长度。
+		remaining -= authEnd - start
 		end, valid := cipher.ValidTokenAt(value, start)
 		if !valid {
-			scan = start + len(tokenPrefix)
+			// 与响应侧还原一致：未通过认证的候选按原文保留，跳过其已检查的区间，
+			// 不再每次只前进前缀长度而反复认证声明范围内嵌套的候选头。
+			scan = authEnd
 			continue
 		}
 		protected = append(protected, tokenSpan{start, end})
