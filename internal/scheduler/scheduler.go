@@ -322,7 +322,9 @@ func (iterator *Iterator) Next() (Selection, error) {
 						}
 					}
 				}
-				selected, found = iterator.selectCredential(eligible, iterator.preferredCredentialID)
+				selected, found = iterator.selectCredential(eligible, iterator.preferredCredentialID, func(credential state.CredentialMeta) []string {
+					return iterator.availableModels(pool, modes, credential, now)
+				})
 				if !found {
 					continue
 				}
@@ -380,8 +382,7 @@ func (iterator *Iterator) targetAvailable(target candidateTarget, credential sta
 		!modelCooldownUntil(credential.ModelCooldowns, target.target.UpstreamModelID, iterator.operation, now).After(now)
 }
 
-// 只为已选凭据收集模型，避免每个凭据都复制完整候选列表。
-func (iterator *Iterator) selectTarget(pool *candidatePool, modes []channel.RouteMode, credential state.CredentialMeta, now time.Time) candidateTarget {
+func (iterator *Iterator) availableModels(pool *candidatePool, modes []channel.RouteMode, credential state.CredentialMeta, now time.Time) []string {
 	targets := pool.targetsByGroup[credential.GroupID]
 	models := make([]string, 0, len(targets))
 	for _, target := range targets {
@@ -389,6 +390,13 @@ func (iterator *Iterator) selectTarget(pool *candidatePool, modes []channel.Rout
 			models = append(models, target.target.UpstreamModelID)
 		}
 	}
+	return models
+}
+
+// 只为已选凭据收集模型，避免每个凭据都复制完整候选列表。
+func (iterator *Iterator) selectTarget(pool *candidatePool, modes []channel.RouteMode, credential state.CredentialMeta, now time.Time) candidateTarget {
+	targets := pool.targetsByGroup[credential.GroupID]
+	models := iterator.availableModels(pool, modes, credential, now)
 	model := models[0]
 	if iterator.query.ExternalModel != nil {
 		model = iterator.progress.SelectModel(credential.GroupID, *iterator.query.ExternalModel, models)

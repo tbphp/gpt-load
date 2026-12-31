@@ -43,8 +43,11 @@ type SchedulingMember struct {
 	Progress           SchedulingProgress
 	LastSelected       uint64
 	Pending            bool
-	suspended          bool
-	cooldownUntil      time.Time
+	// Realign 记录经历过冷却、尚未恢复轮转的上游模型；凭据仍可服务其他模型，
+	// 因此继续参与基线与分组前沿，只在再次作为该模型候选时校准并清除对应标记。
+	Realign       map[string]struct{}
+	suspended     bool
+	cooldownUntil time.Time
 }
 
 func (m *SchedulingMember) Admit(baseline SchedulingProgress) {
@@ -110,6 +113,18 @@ func (s *SchedulingState) syncCredentialLocked(view CredentialRuntimeView) {
 		m.Pending = true
 	}
 	m.suspended, m.cooldownUntil = suspended, view.CooldownUntil
+}
+
+// markRealign 记录模型级冷却事件；恢复服务该模型时按分组前沿入场，不追赶旧欠额。
+func (s *SchedulingState) markRealign(id uint, model string) {
+	s.WithLock(func(d *SchedulingLedger) {
+		if m := d.Members[id]; m != nil {
+			if m.Realign == nil {
+				m.Realign = make(map[string]struct{})
+			}
+			m.Realign[model] = struct{}{}
+		}
+	})
 }
 
 func (s *SchedulingState) SyncCredential(view CredentialRuntimeView) {

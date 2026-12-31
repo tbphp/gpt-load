@@ -37,6 +37,7 @@ func (r *CredentialRegistry) SetQuotaCooldown(ref CredentialRef, model string, u
 		entry.QuotaModelCooldowns = make(map[string]time.Time)
 	}
 	entry.QuotaModelCooldowns[model] = until
+	r.scheduling.markRealign(entry.ID, model)
 	return true, true
 }
 
