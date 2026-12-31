@@ -71,3 +71,13 @@ func TestNormalizeObservationMapsHeavyAndUnknownPlansSafely(t *testing.T) {
 }
 
 func float64Pointer(value float64) *float64 { return &value }
+
+func TestGrokHeavyTierOverridesCreditLimits(t *testing.T) {
+	tier := 5
+	for _, limit := range []*float64{nil, float64Pointer(0), float64Pointer(15000), float64Pointer(10000)} {
+		plan := grokPlan(AccountObservation{Tier: &tier, Billing: BillingObservation{MonthlyLimitCents: limit, OnDemandCapCents: float64Pointer(0)}})
+		if plan.Name != "SuperGrok Heavy" || plan.Level != providerobservation.PlanLevelElite {
+			t.Fatalf("tier 5 with limit %v: got %+v", limit, plan)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package embedded
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -185,5 +186,19 @@ func testGrokAccountCredential() GrokCredential {
 		Type: ProviderGrok, AccessToken: "access-secret", RefreshToken: "refresh-secret",
 		AccountID: "account-1", Email: "owner@example.com", Expire: "2030-01-01T00:00:00Z",
 		TokenEndpoint: "https://auth.x.ai/oauth/token",
+	}
+}
+
+func TestGrokCredentialTierPrefersAccessToken(t *testing.T) {
+	token := func(payload string) string {
+		return "test." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".test"
+	}
+	c := GrokCredential{AccessToken: token(`{"tier":5}`), IDToken: token(`{"tier":0}`)}
+	if tier := grokCredentialTier(c); tier == nil || *tier != 5 {
+		t.Fatal("expected access token tier 5")
+	}
+	c.AccessToken = token(`{}`)
+	if tier := grokCredentialTier(c); tier == nil || *tier != 0 {
+		t.Fatal("expected ID token fallback")
 	}
 }

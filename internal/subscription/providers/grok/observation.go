@@ -103,6 +103,10 @@ func grokProductName(value string) string {
 }
 
 func grokPlan(observation AccountObservation) providerobservation.PlanSummary {
+	// The OAuth tier identifies the subscription even when included credits are zero.
+	if observation.Tier != nil && *observation.Tier == 5 {
+		return providerobservation.PlanSummary{Name: "SuperGrok Heavy", Level: providerobservation.PlanLevelElite}
+	}
 	if value := observation.Billing.MonthlyLimitCents; value != nil {
 		switch *value {
 		case 0:

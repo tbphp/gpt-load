@@ -385,3 +385,35 @@ func testUnsignedJWT(claims map[string]any) string {
 func base64RawURL(value []byte) string {
 	return base64.RawURLEncoding.EncodeToString(value)
 }
+
+func TestGrokTierOnlyUsesFreshIDTokenAfterRefresh(t *testing.T) {
+	id := "test." + base64.RawURLEncoding.EncodeToString([]byte(`{"tier":5}`)) + ".test"
+	for _, fresh := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			token := map[string]any{"access_token": "new-access", "expires_in": 3600}
+			if fresh {
+				token["id_token"] = id
+			}
+			_ = json.NewEncoder(w).Encode(token)
+		}))
+		defer server.Close()
+		current := GrokCredential{Type: ProviderGrok, AccountID: "account", Email: "test@example.com", AccessToken: "old", RefreshToken: "refresh", IDToken: id, IDTokenRetained: fresh, TokenEndpoint: server.URL + "/token"}
+		next, err := refreshGrokTokensOnly(t.Context(), current, GrokOptions{HTTPClient: server.Client(), UserInfoURL: server.URL + "/userinfo"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next.TokenEndpoint = "https://auth.x.ai/oauth2/token"
+		raw, err := MarshalGrokCredential(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := ParseGrokCredentialJSON(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tier := grokCredentialTier(saved)
+		if saved.IDToken != id || (fresh && (tier == nil || *tier != 5)) || (!fresh && tier != nil) {
+			t.Fatalf("unexpected tier after refresh, fresh=%t", fresh)
+		}
+	}
+}
